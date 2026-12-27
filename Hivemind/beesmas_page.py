@@ -18,6 +18,7 @@ from bss_tables import fmt_amount
 APP_TITLE = "Hivemind"
 PAGE_TITLE = "Beesmas"
 SHOP_PATH = DATA_DIR / "beesmas_shop.json"
+CATALOG_PATH = DATA_DIR / "beesmas_2026.json"   # Bee Bear's Catalog, launch-day prices from bssmeta.org
 TICK_MS = 250
 WATCH_SECONDS = 1.0
 NOTHING_FOUND_SECONDS = 10
@@ -211,6 +212,7 @@ class BeesmasPage(tk.Frame):
                                   style="Subtitle.TLabel")
         self.header_actions = ttk.Frame(header, style="App.TFrame")
         ttk.Button(self.header_actions, text="Clear list", style="Ghost.TButton", command=self.clear_list).pack(side="left")
+        ttk.Button(self.header_actions, text="Add 2026 catalog", style="Ghost.TButton", command=self.add_catalog).pack(side="left")
         ttk.Button(self.header_actions, text="Add by hand", style="Ghost.TButton", command=self.add_by_hand).pack(side="left")
         ttk.Button(self.header_actions, text="Paste screenshot", style="Ghost.TButton", command=self.paste).pack(side="left")
         self.watch_button = ttk.Button(self.header_actions, text=STOP_TEXT if self.watching else WATCH_TEXT,
@@ -402,6 +404,15 @@ class BeesmasPage(tk.Frame):
             self.items[name] = {"costs": costs, "picked": self.items.get(name, {}).get("picked", False)}
             self.save()
             self.refresh()
+
+    def add_catalog(self):
+        """Adds Bee Bear's Catalog. Items already in the list keep the price that was read or typed in."""
+        catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        new = {name: {"costs": costs, "picked": False} for name, costs in catalog.items() if name not in self.items}
+        self.items.update(new)
+        self.save()
+        self.refresh()
+        self.set_status(f"Added {len(new)} catalog items. Prices are from launch day, so check them in the game.")
 
     # ---------- reading the shop ----------
 

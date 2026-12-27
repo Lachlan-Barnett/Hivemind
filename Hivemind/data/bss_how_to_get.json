@@ -27,7 +27,7 @@
   "Festive Bean": "Beesmas only (seasonal): Festive gifts and planters",
   "Micro-Converter": "Quest reward, Coconut Crab and Mondo Chick (always), mob drops, Blue Clay Planter",
   "Gumdrops": "Blender, Gumdrop dispenser (3 per ticket), Gummy sprouts, quests, mob drops",
-  "Stinger": "Vicious Bee drop, Wind Shrine (donate Ant Passes), Stinger dispenser (10 tickets), quests",
+  "Stinger": "Vicious Bee drop, Wind Shrine (donate Ant Passes), Stinger Shop (8 tickets with Vicious Bee, 7 if Gifted, otherwise 10), quests",
   "Cloud Vial": "Windy Bee, quests, Extreme Memory Match",
   "Coconut": "Quest reward, Coconut Crab drop, Coconut Field flowers and leaves, Coconut dispenser",
   "Jelly Beans": "Quest reward, Ant and Robo Bear Challenges, Memory Match, Candy and Petal Planters",
@@ -69,5 +69,10 @@
   "Gifted Silver Egg": "Quest reward",
   "Gifted Gold Egg": "Quest reward",
   "Gifted Diamond Egg": "Quest reward",
-  "Gifted Mythic Egg": "Quest reward"
+  "Gifted Mythic Egg": "Quest reward",
+  "Slot Swapper": "Beesmas quests, Bee Bear's Catalog (3 for 33 Snowflakes and 3 Gingerbread Bears), Gift Boxes",
+  "Rune Shard": "Beesmas quests, Presents to Onett, Gift Boxes, hidden in the 30 Bee Zone",
+  "Snowflake": "Beesmas: snowflakes around the map, quests",
+  "Present": "Beesmas quests, Bee Bear's Catalog (250 Snowflakes and 10 Gingerbread Bears)",
+  "Festive Planter": "Beesmas quests, Bee Bear's Catalog (750 Snowflakes)"
 }

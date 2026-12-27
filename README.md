@@ -1,6 +1,6 @@
 # Hivemind: Bee Swarm Simulator tools
 
-(Need to update this program since a new bee swarm update is out)
+Updated for Beesmas 2026 (25 December 2026): **Add 2026 catalog** on the Beesmas page fills in Bee Bear's Catalog. Its prices are from launch day and come from [bssmeta.org](https://bssmeta.org/guides/beesmas), so check them in the game. Keep the game's Items menu on its list rather than Grid View when scanning.
 
 An all-in-one Windows app for the Roblox game Bee Swarm Simulator. A sidebar switches between five pages:
 

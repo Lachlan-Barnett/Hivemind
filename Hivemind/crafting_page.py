@@ -359,7 +359,7 @@ class CraftingPage(tk.Frame):
     def build_status_bar(self):
         bar = tk.Frame(self, background=theme.CARD, bd=0)
         bar.pack(fill="x", side="bottom")
-        self.status = ttk.Label(bar, text="Pick items, then scan your inventory. Press Esc during a scan to stop it.",
+        self.status = ttk.Label(bar, text="Pick items, then scan your inventory. Keep the Items menu on its list, not Grid View. Press Esc during a scan to stop it.",
                                 style="Status.TLabel")
         self.status.pack(side="left")
         self.busy = ttk.Progressbar(bar, style="Honey.Horizontal.TProgressbar", mode="indeterminate", length=180)

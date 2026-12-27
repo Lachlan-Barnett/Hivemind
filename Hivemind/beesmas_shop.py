@@ -5,7 +5,7 @@ import re
 from PIL import ImageGrab, ImageOps
 
 import bee_ocr
-from bss_data import DISPLAY_NAMES, GAME_LIST_ORDER
+from bss_data import DISPLAY_NAMES, GAME_LIST_ORDER, HOW_TO_GET
 from honey_tracker import roblox_window
 
 # The part of the game searched for the shop's text, as shares of the window: below the honey counter and clear
@@ -26,7 +26,7 @@ NOT_A_NAME = {"purchase", "buy", "cost", "costs", "price", "sold out", "owned", 
 NAME_MIN_LETTERS = 3
 NAME_LINES_ABOVE = 12
 KNOWN_MATCH = 0.82
-KNOWN = ["Honey"] + GAME_LIST_ORDER
+KNOWN = ["Honey"] + GAME_LIST_ORDER + [name for name in HOW_TO_GET if name not in GAME_LIST_ORDER and name != "Honey"]
 # The reader often drops a long number ("5,000,000,000 Honey" comes out as "Honey"), so a row like that is read
 # again on its own, these ways in turn, until the number shows up
 REREAD_ZOOMS = (3, 2, 4, 5, 6)
