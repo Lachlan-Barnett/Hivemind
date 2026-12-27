@@ -16,6 +16,10 @@ Ctrl+1 to Ctrl+5 switch pages. All pages share one `data` folder, so each sees t
 
 Scanning photographs the Roblox window and reads it with the built-in Windows text reader (Windows.Media.Ocr).
 
+## Run it
+
+Download the repo (Code → Download ZIP), unzip it and open `Hivemind.exe`. Keep it beside the `Hivemind` folder, which holds its data. No Python needed.
+
 ## Run from source
 
 Download the repo (Code → Download ZIP) and everything is in the `Hivemind` folder. Needs Windows and Python 3. All the `winrt` packages must be the same version, so use 3.2.1 for each (the version it's tested with).
@@ -33,4 +37,4 @@ cd Hivemind
 python build.py
 ```
 
-This makes `Hivemind.exe` in the main folder. Its saves (settings, inventory, hive, honey sessions) stay in `Hivemind/dist/Hivemind` and are kept when you rebuild.
+This makes `Hivemind.exe` in the main folder. From then on its saves (settings, inventory, hive, honey sessions) go in `Hivemind/dist/Hivemind` and are kept when you rebuild. Until you build it yourself, they go in `Hivemind/data`.
