@@ -4,6 +4,7 @@ import threading
 import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
+from tkinter.font import Font
 
 from PIL import Image, ImageTk
 
@@ -20,8 +21,8 @@ from bss_crafting import (
 )
 from bss_data import DATA_DIR, DISPLAY_NAMES, FINAL_ITEMS, ITEM_INFO
 from bss_tables import (
-    compute, fmt_amount, fmt_honey, game_list_key, read_in_latest_scan, render_craft_now, render_ingredient_table,
-    render_tally_table, scan_items, totals_for, tracked_items, write_note,
+    compute, fmt_amount, game_list_key, read_in_latest_scan, render_craft_now, resource_rows,
+    RESOURCE_COLUMNS, scan_items, totals_for, tracked_items, write_note,
 )
 
 APP_TITLE = "Hivemind"
@@ -35,13 +36,18 @@ CHIP_MIN_WIDTH = 100
 PANEL_MIN_HEIGHT = 300
 BODY_MIN_HEIGHT = 380
 HUGE_WIDTH = 10 ** 6
-SHORT_HEIGHT = 640
 SUBTITLE_WIDTH = 640
 HEADER_ONE_ROW_WIDTH = 1000
 PLACEHOLDER = "Search items or types…"
 BOUGHT_PATH = DATA_DIR / "bss_bought.json"
 TICK_COLUMN = "#1"
 TICKED, UNTICKED = "☑", "☐"
+RESOURCE_TABLE_COLUMNS = 6
+DETAILS_FROM = 5   # How To Get is repeated under the table, where a long one fits
+CELL_PADDING = 18
+MIN_COLUMN_WIDTH = 30
+LIST_WIDTH = 370
+MIN_LAST_COLUMN = 140
 
 
 def markdown_rows(text):
@@ -109,6 +115,7 @@ class CraftingPage(tk.Frame):
         self.settings = theme.Section("crafting")
         self.selection = load_json(SELECTION_PATH, [])
         self.bought = set(load_json(BOUGHT_PATH, []))
+        self.font, self.bold = Font(font=FONT), Font(font=FONT_BOLD)
         self.type_filter = ALL_TYPES
         self.log_queue = queue.Queue()
         self.scan_result = None
@@ -129,26 +136,24 @@ class CraftingPage(tk.Frame):
         self.outer = ttk.Frame(self.scroll_area.inner, style="App.TFrame")
         self.outer.pack(fill="both", expand=True)
         self.outer.columnconfigure(0, weight=1)
-        self.outer.rowconfigure(2, weight=1)
+        self.outer.rowconfigure(1, weight=1)
         self.build_header(self.outer).grid(row=0, column=0, sticky="ew")
-        self.stats_row = self.build_stats(self.outer)
         self.body = ttk.Frame(self.outer, style="App.TFrame")
-        self.body.grid(row=2, column=0, sticky="nsew")
-        self.panels = [self.build_catalogue(self.body), self.build_mine(self.body), self.build_tables(self.body)]
+        self.body.grid(row=1, column=0, sticky="nsew")
+        self.panels = [self.build_catalogue(self.body), self.build_tables(self.body)]
         self.layout_key = None
         self.after_idle(self.relayout)
 
     def relayout(self):
-        width, height = self.winfo_width(), self.winfo_height()
+        width = self.winfo_width()
         if width <= 1:
-            width, height = self.winfo_reqwidth(), self.winfo_reqheight()
+            width = self.winfo_reqwidth()
         mode = width_mode(width)
-        per_row = 5 if width >= 900 else 3 if width >= 520 else 2
-        key = (mode, per_row, height >= SHORT_HEIGHT, width >= SUBTITLE_WIDTH, width >= HEADER_ONE_ROW_WIDTH)
+        key = (mode, width >= SUBTITLE_WIDTH, width >= HEADER_ONE_ROW_WIDTH)
         if key == self.layout_key:
             return
         self.layout_key = key
-        _, _, show_stats, show_subtitle, one_row = key
+        _, show_subtitle, one_row = key
         self.one_row = one_row
         gap = 12 if mode == "narrow" else 16
         self.outer.configure(padding=(10, 8, 10, 8) if mode == "narrow" else (20, 16, 20, 12))
@@ -163,35 +168,26 @@ class CraftingPage(tk.Frame):
         else:
             self.subtitle.pack_forget()
 
-        if show_stats:
-            self.stats_row.grid(row=1, column=0, sticky="ew", pady=(gap, 0))
-            flow(self.stats_row, self.stat_cards, per_row, 10)
-        else:
-            self.stats_row.grid_remove()
         self.body.grid_configure(pady=(gap, 0))
 
-        catalogue, mine, tables = self.panels
+        catalogue, tables = self.panels
         clear_grid(self.body)
-        if mode == "wide":
-            catalogue.grid(row=0, column=0, sticky="nsew")
-            mine.grid(row=0, column=1, sticky="nsew", padx=12)
-            tables.grid(row=0, column=2, sticky="nsew")
-            for column, weight in enumerate((5, 3, 9)):
-                self.body.columnconfigure(column, weight=weight, uniform="panels")
-            self.body.rowconfigure(0, weight=1)
-        elif mode == "medium":
-            catalogue.grid(row=0, column=0, sticky="nsew")
-            mine.grid(row=1, column=0, sticky="nsew", pady=(12, 0))
-            tables.grid(row=0, column=1, rowspan=2, sticky="nsew", padx=(12, 0))
-            self.body.columnconfigure(0, weight=2, uniform="panels")
-            self.body.columnconfigure(1, weight=3, uniform="panels")
-            self.body.rowconfigure(0, weight=3, uniform="rows")
-            self.body.rowconfigure(1, weight=2, uniform="rows")
-        else:
-            for row, (panel, weight) in enumerate(zip(self.panels, (3, 2, 4))):
+        catalogue.pack_propagate(mode != "wide")   # or its contents would push it past LIST_WIDTH
+        if mode == "narrow":
+            for row, (panel, weight) in enumerate(zip(self.panels, (2, 3))):
                 panel.grid(row=row, column=0, sticky="nsew", pady=(0 if row == 0 else 10, 0))
                 self.body.rowconfigure(row, weight=weight, uniform="rows")
             self.body.columnconfigure(0, weight=1)
+        else:
+            catalogue.grid(row=0, column=0, sticky="nsew")
+            tables.grid(row=0, column=1, sticky="nsew", padx=(12, 0))
+            if mode == "wide":
+                catalogue.configure(width=LIST_WIDTH)
+                self.body.columnconfigure(1, weight=1)
+            else:
+                self.body.columnconfigure(0, weight=2, uniform="panels")
+                self.body.columnconfigure(1, weight=3, uniform="panels")
+            self.body.rowconfigure(0, weight=1)
         rows = self.body.grid_size()[1]
         for row in range(rows):
             self.body.rowconfigure(row, minsize=PANEL_MIN_HEIGHT if rows > 1 else BODY_MIN_HEIGHT)
@@ -224,22 +220,6 @@ class CraftingPage(tk.Frame):
         self.wrap_header = wrap_row(self.header_actions, self.header_actions.winfo_children(), "App.TFrame",
                                     limit=self.header_room)
         return header
-
-    def build_stats(self, parent):
-        row = ttk.Frame(parent, style="App.TFrame")
-        self.stats, self.stat_cards = {}, []
-        for key, name in (("honey", "Honey owned"), ("items", "Items chosen"), ("honey_needed", "Honey still needed"),
-                          ("done", "Materials complete"), ("scan", "Last scan")):
-            card = self.card(row, padding=(16, 12))
-            self.stat_cards.append(card)
-            value = ttk.Label(card, text="—", style="StatValue.TLabel")
-            value.pack(anchor="w")
-            ttk.Label(card, text=name, style="StatName.TLabel").pack(anchor="w")
-            self.stats[key] = value
-            if key == "done":
-                self.done_bar = ttk.Progressbar(card, style="Honey.Horizontal.TProgressbar", maximum=100)
-                self.done_bar.pack(fill="x", pady=(6, 0))
-        return row
 
     def build_catalogue(self, parent):
         card = self.card(parent)
@@ -280,48 +260,23 @@ class CraftingPage(tk.Frame):
 
         bottom = ttk.Frame(card, style="Card.TFrame")
         bottom.pack(side="bottom", fill="x", pady=(10, 0))
-        ttk.Button(bottom, text="Add  →", style="Accent.TButton", command=self.add_selected).pack(side="right")
-        hint = ttk.Label(bottom, text="Tick ☐ once bought (or Space)  ·  ↑↓ move  ·  Enter / double-click add",
+        hint = ttk.Label(bottom, text="Double-click or Enter: choose or remove an item\nClick ☐ or press Space: mark it as owned",
                          style="Hint.TLabel", justify="left")
-        hint.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        hint.pack(fill="x", pady=(0, 8))
         auto_wrap(hint)
-        self.items = self.make_tree(card, ("Bought", "#", "Item", "Type", "Honey"), (34, 44, 190, 110, 80),
-                                    anchors=("center", "e", "w", "w", "e"))
-        self.items.heading("Bought", text="✓")
-        self.items.column("Bought", width=34, minwidth=34, stretch=False)
+        buttons = ttk.Frame(bottom, style="Card.TFrame")
+        buttons.pack(fill="x")
+        wrap_row(buttons, [ttk.Button(buttons, text="Choose / Remove", style="Small.TButton", command=self.toggle_chosen),
+                           ttk.Button(buttons, text="Remove All", style="Small.TButton", command=self.remove_all)], "Card.TFrame")
+        self.items = self.make_tree(card, ("Owned", "#", "Item", "Type"), (58, 26, 142, 96), anchors=("center", "e", "w", "w"))
+        for column, width in (("Owned", 58), ("#", 26), ("Type", 96)):
+            self.items.column(column, width=width, minwidth=width, stretch=False)
         self.items.tag_configure("bought", foreground=theme.GREEN)
+        self.items.tag_configure("chosen", foreground=theme.PURPLE, background=theme.PURPLE_CELL)
         self.items.bind("<Button-1>", self.click_item)
-        self.items.bind("<Double-1>", lambda e: "break" if self.items.identify_column(e.x) == TICK_COLUMN
-                        else self.add_selected())
-        self.items.bind("<Return>", lambda e: self.add_selected())
+        self.items.bind("<Double-1>", self.double_click_item)
+        self.items.bind("<Return>", lambda e: self.toggle_chosen())
         self.items.bind("<space>", lambda e: self.toggle_bought(self.items.selection()))
-        return card
-
-    def build_mine(self, parent):
-        card = self.card(parent)
-        top = ttk.Frame(card, style="Card.TFrame")
-        top.pack(fill="x")
-        ttk.Label(top, text="Your items", style="CardTitle.TLabel").pack(side="left")
-        self.mine_count = ttk.Label(top, text="0", style="Badge.TLabel")
-        self.mine_count.pack(side="right")
-        ttk.Label(card, text="↑↓ move  ·  Delete removes", style="Hint.TLabel").pack(side="bottom", anchor="w", pady=(8, 0))
-        buttons = ttk.Frame(card, style="Card.TFrame")
-        buttons.pack(side="bottom", fill="x", pady=(10, 0))
-        remove = ttk.Button(buttons, text="←  Remove", style="Small.TButton", command=self.remove_selected)
-        remove_all = ttk.Button(buttons, text="Remove All", style="Small.TButton", command=self.remove_all)
-        wrap_row(buttons, [remove, remove_all], "Card.TFrame")
-        holder = tk.Frame(card, background=theme.CARD_ALT, bd=0)
-        holder.pack(fill="both", expand=True, pady=(12, 0))
-        self.mine = tk.Listbox(holder, activestyle="none", exportselection=False, background=theme.CARD_ALT, foreground=theme.TEXT,
-                               selectbackground=theme.HONEY, selectforeground=theme.INK, highlightthickness=0, bd=0,
-                               font=("Segoe UI", 11), relief="flat", height=5)
-        self.mine.pack(fill="both", expand=True, padx=6, pady=6)
-        self.mine.bind("<Double-1>", lambda e: self.remove_selected())
-        self.mine.bind("<Delete>", lambda e: self.remove_selected())
-        self.mine.bind("<Up>", lambda e: self.step_mine(-1))
-        self.mine.bind("<Down>", lambda e: self.step_mine(1))
-        self.mine_empty = ttk.Label(holder, text="Nothing chosen yet.\nAdd items from the list.",
-                                    style="Hint.TLabel", justify="center", background=theme.CARD_ALT)
         return card
 
     def remember_tab(self, load, save):
@@ -341,11 +296,10 @@ class CraftingPage(tk.Frame):
         card = self.card(parent, padding=(8, 8, 8, 8))
         self.tabs = ttk.Notebook(card, takefocus=False)
         self.tabs.pack(fill="both", expand=True)
+        self.inventory = self.make_tab("Current Inventory")
         self.item_costs = self.make_tab("Items")
-        self.tally = self.make_tab("Tally")
-        self.ingredients = self.make_tab("Ingredients")
+        self.resources = self.make_resources_tab()
         self.craft_now = self.make_tab("Craft Now")
-        self.last_scan = self.make_tab("Last Scan")
         log_frame = ttk.Frame(self.tabs, style="Card.TFrame", padding=10)
         self.tabs.add(log_frame, text="Scan Log")
         self.after_idle(lambda: self.remember_tab(self.settings.load, self.settings.save))
@@ -359,7 +313,7 @@ class CraftingPage(tk.Frame):
     def build_status_bar(self):
         bar = tk.Frame(self, background=theme.CARD, bd=0)
         bar.pack(fill="x", side="bottom")
-        self.status = ttk.Label(bar, text="Pick items, then scan your inventory. Keep the Items menu on its list, not Grid View. Press Esc during a scan to stop it.",
+        self.status = ttk.Label(bar, text="Pick items, then scan your inventory. Press Esc during a scan to stop it.",
                                 style="Status.TLabel")
         self.status.pack(side="left")
         self.busy = ttk.Progressbar(bar, style="Honey.Horizontal.TProgressbar", mode="indeterminate", length=180)
@@ -371,25 +325,38 @@ class CraftingPage(tk.Frame):
                             selectmode="browse", height=5)
         if tree_column:
             tree.heading("#0", text=tree_column[0], anchor="w")
-            tree.column("#0", width=tree_column[1], minwidth=120, stretch=True)
+            tree.column("#0", width=tree_column[1], minwidth=MIN_COLUMN_WIDTH, stretch=True)
         tree.tag_configure("item", font=FONT_BOLD, foreground=theme.HONEY)
         anchors = anchors or ["w"] * len(columns)
         for col, width, anchor in zip(columns, widths, anchors):
             tree.heading(col, text=col, anchor=anchor)
-            tree.column(col, width=width, minwidth=40, stretch=True, anchor=anchor)
+            tree.column(col, width=width, minwidth=MIN_COLUMN_WIDTH, stretch=True, anchor=anchor)
         tree.tag_configure("odd", background=theme.ROW_ALT)
         tree.tag_configure("done", foreground=theme.GREEN)
         tree.tag_configure("warn", foreground=theme.ORANGE)
         tree.tag_configure("muted", foreground=theme.MUTED)
         yscroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-        xscroll = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
-        tree.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
+        tree.configure(yscrollcommand=yscroll.set)
         tree.grid(row=0, column=0, sticky="nsew")
         yscroll.grid(row=0, column=1, sticky="ns")
-        xscroll.grid(row=1, column=0, sticky="ew")
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
         return tree
+
+    def fit_columns(self, tree, widths):
+        """Keeps columns next to each other, with spare room after the last. If they don't fit, they all shrink."""
+        names = (("#0",) if "tree" in [str(part) for part in tree["show"]] else ()) + tuple(tree["columns"])
+        for name in names:
+            tree.column(name, stretch=False)
+
+        def fit(event):
+            before, last = sum(widths[:-1]), min(widths[-1], MIN_LAST_COLUMN)
+            share = min(1, event.width / (before + last))
+            sizes = [int(width * share) for width in widths[:-1]]
+            for name, size in zip(names, sizes + [event.width - sum(sizes)]):
+                tree.column(name, width=max(size, MIN_COLUMN_WIDTH))
+
+        tree.bind("<Configure>", fit)
 
     def make_tab(self, title):
         frame = ttk.Frame(self.tabs, style="Card.TFrame", padding=10)
@@ -400,6 +367,19 @@ class CraftingPage(tk.Frame):
         holder = ttk.Frame(frame, style="Card.TFrame")
         holder.pack(fill="both", expand=True)
         return {"frame": frame, "note": note, "holder": holder, "tree": None}
+
+    def make_resources_tab(self):
+        tab = self.make_tab("Resources")
+        progress = ttk.Frame(tab["frame"], style="Card.TFrame")
+        progress.pack(fill="x", pady=(0, 8), before=tab["note"])
+        self.done_count = ttk.Label(progress, text="", style="CardTitle.TLabel")
+        self.done_count.pack(side="left", padx=(0, 12))
+        self.done_bar = ttk.Progressbar(progress, style="Honey.Horizontal.TProgressbar", maximum=100)
+        self.done_bar.pack(side="left", fill="x", expand=True)
+        self.details = ttk.Label(tab["frame"], style="Card.TLabel", justify="left")
+        self.details.pack(side="bottom", fill="x", pady=(8, 0), before=tab["holder"])
+        auto_wrap(self.details)
+        return tab
 
     def destroy(self):
         self.after_cancel(self.poll_id)
@@ -443,16 +423,16 @@ class CraftingPage(tk.Frame):
 
     # ---------- tables ----------
 
-    def show_table(self, tab, markdown, note="", row_tags=None):
+    def show_table(self, tab, headers, rows, note="", row_tags=None):
         if tab["tree"] is not None:
             tab["tree"].master.destroy()
         tab["note"].configure(text=note)
-        if not markdown.strip():
+        if not rows:
             tab["tree"] = None
             return
-        headers, rows = markdown_rows(markdown)
-        widths = [max(90, min(260, max(len(h), *(len(r[i]) for r in rows) if rows else [0]) * 8)) for i, h in enumerate(headers)]
+        widths = [max([self.bold.measure(h)] + [self.font.measure(r[i]) for r in rows]) + CELL_PADDING for i, h in enumerate(headers)]
         tab["tree"] = self.make_tree(tab["holder"], headers, widths)
+        self.fit_columns(tab["tree"], widths)
         for i, row in enumerate(rows):
             tags = ["odd"] if i % 2 else []
             if row_tags:
@@ -464,18 +444,19 @@ class CraftingPage(tk.Frame):
         if tab["tree"] is not None:
             tab["tree"].master.destroy()
             tab["tree"] = None
-        if not self.selection:
-            tab["note"].configure(text="Add some items to see what each one costs.")
+        if not self.needed():
+            tab["note"].configure(text=self.nothing_needed("what each one costs"))
             return
         tab["note"].configure(text="What each item costs on its own. Green = you have enough of that resource for this "
-                                   "item by itself (your items share the same stock -- the Tally tab has the combined totals).")
-        tree = self.make_tree(tab["holder"], ("Needed", "You Have"), (140, 140), anchors=("e", "e"),
-                              tree_column=("Item / Resource", 320))
+                                   "item by itself (your items share the same stock -- the Resources tab has the combined totals).")
+        tree = self.make_tree(tab["holder"], ("Needed", "You Have"), (110, 140), tree_column=("Item / Resource", 250))
+        self.fit_columns(tree, [max(self.bold.measure(self.item_title(n)) for n in self.needed()) + 40, 110, 140])
         tab["tree"] = tree
-        for name in self.selection:
+        for name in self.needed():
             info = ITEM_INFO[name]
-            label = f"{name}   ·   {info['category']}" + (f"   ·   {info['requirement']}" if info.get("requirement") else "")
-            parent = tree.insert("", "end", text=label, values=("", ""), open=True, tags=["item"])
+            parent = tree.insert("", "end", text=self.item_title(name), values=("", ""), open=True, tags=["item"])
+            if info.get("requirement"):
+                tree.insert(parent, "end", text="    Requirement", values=("", info["requirement"]), tags=["muted"])
             costs = sorted(FINAL_ITEMS[name], key=lambda part: game_list_key(part[0]))
             for i, (resource, amount) in enumerate(costs):
                 owned = have.get(resource)
@@ -488,80 +469,94 @@ class CraftingPage(tk.Frame):
             if not costs:
                 tree.insert(parent, "end", text="    Free", values=("", ""), tags=["muted"])
 
+    @staticmethod
+    def item_title(name):
+        return f"{name}   ·   {ITEM_INFO[name]['category']}"
+
     def fill_item_list(self):
         if not hasattr(self, "items"):
             return
+        picked, top = self.items.selection(), self.items.yview()[0]
         self.items.delete(*self.items.get_children())
         saved = set(self.selection)
         shown = 0
         for name in ITEMS_BY_STAGE:
             info = ITEM_INFO[name]
-            if name in saved or not matches_search(name, self.search_text()):
+            if not matches_search(name, self.search_text()):
                 continue
             if self.type_filter != ALL_TYPES and info["category"] != self.type_filter:
                 continue
-            honey = info["cost"].get("Honey", 0)
             bought = name in self.bought
-            tags = (["odd"] if shown % 2 else []) + (["bought"] if bought else [])
+            tags = ["chosen"] if name in saved else (["odd"] if shown % 2 else []) + (["bought"] if bought else [])
             self.items.insert("", "end", iid=name, tags=tags,
-                              values=(TICKED if bought else UNTICKED, ITEM_NUMBERS[name], name, info["category"],
-                                      fmt_honey(honey) if honey else "free"))
+                              values=(TICKED if bought else UNTICKED, ITEM_NUMBERS[name], name, info["category"]))
             shown += 1
-        self.catalogue_count.configure(text=f"{shown} shown")
+        self.catalogue_count.configure(text=f"{len(self.selection)} chosen  ·  {shown} shown")
+        kept = [name for name in picked if self.items.exists(name)]
+        if kept:
+            self.items.selection_set(kept)
+            self.items.focus(kept[0])
+            self.items.yview_moveto(top)
+
+    def needed(self):
+        """The chosen items still to get: ones ticked as Owned are already paid for."""
+        return [name for name in self.selection if name not in self.bought]
+
+    def nothing_needed(self, purpose):
+        return "You own everything you've chosen." if self.selection else f"Choose some items to see {purpose}."
 
     def refresh(self):
         self.fill_item_list()
-        self.mine.delete(0, "end")
-        for name in self.selection:
-            self.mine.insert("end", f"  {name}")
-        self.mine_count.configure(text=str(len(self.selection)))
-        if self.selection:
-            self.mine_empty.place_forget()
-        else:
-            self.mine_empty.place(relx=0.5, rely=0.4, anchor="center")
-
-        have = load_json(INVENTORY_PATH, {})
-        honey = have.get("Honey")
-        self.stats["honey"].configure(text=fmt_honey(honey) if honey else "—")
-        self.stats["items"].configure(text=str(len(self.selection)))
-        scan_time = datetime.fromtimestamp(LAST_SCAN_PATH.stat().st_mtime).strftime("%d %b, %H:%M") if LAST_SCAN_PATH.exists() else "Never"
-        self.stats["scan"].configure(text=scan_time)
-
+        have, needed = load_json(INVENTORY_PATH, {}), self.needed()
         self.show_item_costs(have)
-        if not self.selection:
-            for tab in (self.tally, self.ingredients, self.craft_now):
-                self.show_table(tab, "", "Add some items to see what you need.")
-            self.stats["honey_needed"].configure(text="—")
-            self.stats["done"].configure(text="—")
+        self.show_resources(have, needed)
+        self.show_inventory()
+
+    def show_resources(self, have, needed):
+        self.details.configure(text="")
+        if not needed:
+            for tab in (self.resources, self.craft_now):
+                self.show_table(tab, [], [], self.nothing_needed("what you need"))
+            self.done_count.configure(text="No resources needed")
             self.done_bar.configure(value=0)
-        else:
-            write_note(NOTE_PATH, self.selection, have, LAST_SCAN_PATH)
-            totals = totals_for(self.selection)
-            gross, net = compute(totals, have)
-            rows = sorted(tracked_items(totals) | ({"Honey"} & set(totals)), key=game_list_key)
-            complete = sum(1 for n in rows if net.get(n, 0) <= 0)
-            self.stats["honey_needed"].configure(text=fmt_honey(net.get("Honey", 0)) if net.get("Honey") else "0")
-            self.stats["done"].configure(text=f"{complete} / {len(rows)}")
-            self.done_bar.configure(value=100 * complete / len(rows) if rows else 0)
+            return
+        write_note(NOTE_PATH, needed, have, LAST_SCAN_PATH)
+        totals = totals_for(needed)
+        gross, net = compute(totals, have)
+        names = sorted(tracked_items(totals) | ({"Honey"} & set(totals)), key=game_list_key)
+        complete = sum(1 for n in names if net.get(n, 0) <= 0)
+        self.done_count.configure(text=f"{complete} / {len(names)} resources complete")
+        self.done_bar.configure(value=100 * complete / len(names) if names else 0)
 
-            def tally_tags(row):
-                return ["done"] if row[3] in ("0", "0 T") else (["warn"] if "⚠" in row[4] else [])
+        rows = resource_rows(have, gross, net, names, read_in_latest_scan(LAST_SCAN_PATH))
+        self.show_table(self.resources, RESOURCE_COLUMNS[:RESOURCE_TABLE_COLUMNS], [r[:RESOURCE_TABLE_COLUMNS] for r in rows],
+                        "Click a resource for its recipe.  Green = you have enough.  Orange ⚠ = you need more "
+                        "than you can carry at once.  * = from an earlier scan.  — = never scanned.",
+                        lambda row: ["done"] if row[2] == "0" else ["warn"] if "⚠" in row[4] else [])
+        tree = self.resources["tree"]
+        if tree is not None:
+            details = dict(zip(tree.get_children(), rows))
+            tree.bind("<<TreeviewSelect>>", lambda e: self.show_details(details, tree.selection()))
+        table, _, notes = render_craft_now(have, gross, net, names).partition("\n\n")
+        self.show_table(self.craft_now, *markdown_rows(table), notes.replace("\n\n", "\n").replace("**", ""),
+                        lambda row: ["muted"] if row[1] == "0" else [])
 
-            self.show_table(self.tally, render_tally_table(have, gross, net, rows),
-                            "Green = you have enough.  Orange ⚠ = you need more than you can carry at once, so do it in batches.",
-                            tally_tags)
-            self.show_table(self.ingredients,
-                            render_ingredient_table(have, gross, net, rows, read_in_latest_scan(LAST_SCAN_PATH)),
-                            "* = not read in the latest scan (amount from an earlier scan)   ·   — = never scanned",
-                            lambda row: ["done"] if row[2] in ("0", "0 T") else [])
-            table, _, notes = render_craft_now(have, gross, net, rows).partition("\n\n")
-            self.show_table(self.craft_now, table, notes.replace("\n\n", "\n").replace("**", ""),
-                            lambda row: ["muted"] if row[1] == "0" else [])
-        scan_rows = load_json(LAST_SCAN_PATH, [])
-        self.show_table(self.last_scan,
-                        "| Item | Amount |\n|---|---|\n" + "\n".join(f"| {n} | {a} |" for n, a in scan_rows) if scan_rows else "",
-                        "Everything the most recent scan read, in Items-menu order." if scan_rows else "No scan yet.",
-                        lambda row: ["warn"] if "read '" in row[1] or "typed" in row[1] else [])
+    def show_details(self, details, picked):
+        if not picked:
+            return
+        row = details[picked[0]]
+        lines = [f"{column}: {value}" for column, value in zip(RESOURCE_COLUMNS[DETAILS_FROM:], row[DETAILS_FROM:])
+                 if value not in ("", "—")]
+        self.details.configure(text="\n".join([row[0]] + (lines or ["Nothing more is known about this one."])))
+
+    def show_inventory(self):
+        rows = load_json(LAST_SCAN_PATH, [])
+        note = "No scan yet."
+        if rows:
+            note = f"Last scan: {datetime.fromtimestamp(LAST_SCAN_PATH.stat().st_mtime):%d %b %Y, %H:%M}"
+        self.show_table(self.inventory, ["Resource", "Amount"], [[DISPLAY_NAMES.get(n, n), a] for n, a in rows], note,
+                        lambda row: ["warn"] if "read '" in row[1] or "typed" in row[1]
+                        else ["muted"] if row[1].startswith(("0 (", "no amount")) else [])
 
     # ---------- adding & removing ----------
 
@@ -576,39 +571,17 @@ class CraftingPage(tk.Frame):
         tree.see(row)
         return "break"
 
-    def add_selected(self):
+    def toggle_chosen(self):
         picked = self.items.selection()
-        if not picked:
-            return "break"
-        rows = list(self.items.get_children())
-        after = rows[rows.index(picked[-1]) + 1:]
-        next_row = next((r for r in after if r not in picked), None)
-        before = [r for r in rows if r not in picked][-1:] if next_row is None else []
-        for name in picked:
-            if name not in self.selection:
-                self.selection.append(name)
-        self.save_and_refresh()
-        self.focus_list(self.items, next_row or (before[0] if before else None))
+        if picked:
+            self.selection = [n for n in self.selection if n not in picked] + [n for n in picked if n not in self.selection]
+            self.save_and_refresh()
         return "break"
 
-    def step_mine(self, step):
-        size = self.mine.size()
-        if not size:
+    def double_click_item(self, event):
+        if self.items.identify_column(event.x) == TICK_COLUMN or not self.items.identify_row(event.y):
             return "break"
-        current = self.mine.curselection()
-        index = min(max((current[0] if current else -step) + step, 0), size - 1)
-        self.select_mine(index)
-        return "break"
-
-    def select_mine(self, index):
-        self.mine.selection_clear(0, "end")
-        self.mine.selection_set(index)
-        self.mine.activate(index)
-        self.mine.see(index)
-        self.mine.focus_set()
-
-    def mine_name(self, index):
-        return self.selection[index]
+        return self.toggle_chosen()
 
     def click_item(self, event):
         if self.items.identify_column(event.x) != TICK_COLUMN or not self.items.identify_row(event.y):
@@ -618,35 +591,19 @@ class CraftingPage(tk.Frame):
     def toggle_bought(self, names):
         if not names:
             return "break"
-        picked = self.items.selection()
         self.bought ^= set(names)
         self.save_bought()
-        self.fill_item_list()
-        kept = [name for name in picked if self.items.exists(name)]
-        if kept:
-            self.items.selection_set(kept)
-            self.items.focus(kept[0])
+        self.refresh()
         return "break"
 
     def save_bought(self):
         BOUGHT_PATH.parent.mkdir(parents=True, exist_ok=True)
         BOUGHT_PATH.write_text(json.dumps(sorted(self.bought), indent=2), encoding="utf-8")
 
-    def remove_selected(self):
-        current = self.mine.curselection()
-        picked = [self.mine_name(i) for i in current]
-        if not picked:
-            return "break"
-        self.selection = [n for n in self.selection if n not in picked]
-        self.save_and_refresh()
-        if self.mine.size():
-            self.select_mine(min(current[0], self.mine.size() - 1))
-        return "break"
-
     def remove_all(self):
         if not self.selection:
             return
-        if messagebox.askyesno(APP_TITLE, f"Remove all {len(self.selection)} of your items?"):
+        if messagebox.askyesno(APP_TITLE, f"Remove all {len(self.selection)} of your chosen items?"):
             self.selection = []
             self.save_and_refresh()
 
@@ -695,7 +652,7 @@ class CraftingPage(tk.Frame):
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
-        tracked = scan_items(self.selection)
+        tracked = scan_items(self.needed())
         threading.Thread(target=self.scan_worker, args=(tracked,), daemon=True).start()
 
     def scan_worker(self, tracked):
@@ -753,7 +710,7 @@ class CraftingPage(tk.Frame):
             INVENTORY_PATH.write_text(json.dumps(inventory, indent=2), encoding="utf-8")
             record_typed_in_last_scan(typed)
         self.refresh()
-        self.tabs.select(self.ingredients["frame"])
+        self.tabs.select(self.inventory["frame"])
         self.set_status("Scan finished — tables updated.")
         self.shell.end_scan(self, True)
 

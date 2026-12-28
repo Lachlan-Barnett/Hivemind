@@ -1,15 +1,16 @@
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from bss_inventory_match import FOUR_NEIGHBOURS, _components, classify_glyph, glyph_mask, load_glyph_templates
 from app_paths import APP_DIR
+from bee_ocr import complete_number
 
 HERE = APP_DIR
 HONEY_SHOT_PATH = HERE / "screenshots" / "inventory" / "honey.png"
 HONEY_GLYPH_DIR = HERE / "templates" / "glyphs_honey"
 HONEY_REGION_FRACTION = 0.19
-SEARCH_X_FRACTION = (0.25, 0.75)
+SEARCH_X_FRACTION = (0.32, 0.75)   # starts right of the buff icons, whose yellow tiles look like honey digits
 COLUMN_GAP = 6
 UPSCALE = 4
 REFERENCE_BOX_HEIGHT = 15
@@ -17,6 +18,8 @@ DIGIT_HEIGHT_FRACTION = 0.6
 HONEY_TEXT_COLOUR = (255, 226, 128)
 HONEY_TEXT_TOLERANCE = (12, 14, 25)
 LINE_HALF_HEIGHT = 12
+HONEY_OCR_BAR_SHADE = 90
+OCR_MARGIN = 20
 
 
 def is_honey_yellow(p):
@@ -54,17 +57,27 @@ def honey_glyphs(im, box, normalise):
     factor = UPSCALE * (REFERENCE_BOX_HEIGHT / region.height if normalise else 1)
     big = region.resize((round(region.width * factor), round(region.height * factor)), Image.BICUBIC)
     comps = [c for c in _components(big, (0, 0, big.width, big.height), is_honey_yellow, FOUR_NEIGHBOURS)
-             if c["box"][3] - c["box"][1] >= 3 * UPSCALE]
+             if c["box"][3] - c["box"][1] >= UPSCALE]
     if not comps:
         return [], 0
     tallest = max(c["box"][3] - c["box"][1] for c in comps)
     digits = sorted((c for c in comps if c["box"][3] - c["box"][1] >= DIGIT_HEIGHT_FRACTION * tallest),
                     key=lambda c: c["box"][0])
-    return digits, len(comps) - len(digits)
+    # The game can draw one comma as two pieces, so count the gaps with something in them rather than the pieces.
+    commas = sum(any(a["box"][2] <= (c["box"][0] + c["box"][2]) / 2 <= b["box"][0] for c in comps)
+                 for a, b in zip(digits, digits[1:]))
+    return digits, commas
 
 
-def _read_digits(digits, commas, templates):
+def dark_on_white(picture):
+    """The yellow number as dark text on white, which Windows OCR reads far better than the game's own colours."""
+    text = picture.getchannel("G").point(lambda v: 255 - min(max(v - HONEY_OCR_BAR_SHADE, 0) * 2, 255))
+    return ImageOps.expand(text, OCR_MARGIN, fill=255).convert("RGB")
+
+
+def _read_digits(digits, commas, templates, picture):
     raw = "".join(classify_glyph(c, templates) or "?" for c in digits)
+    raw = complete_number(raw, dark_on_white(picture)) or raw
     if not raw or not raw.isdigit():
         return None, f"read '{raw}'"
     if not 3 * commas + 1 <= len(raw) <= 3 * commas + 3:
@@ -79,7 +92,7 @@ def read_honey(im, search_box=None, templates=None):
     templates = templates if templates is not None else load_glyph_templates(HONEY_GLYPH_DIR)
     detail = ""
     for normalise in (False, True):
-        value, detail = _read_digits(*honey_glyphs(im, box, normalise), templates)
+        value, detail = _read_digits(*honey_glyphs(im, box, normalise), templates, im.crop(box))
         if value is not None:
             return value, detail
     return None, detail

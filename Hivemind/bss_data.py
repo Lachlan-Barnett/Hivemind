@@ -23,7 +23,7 @@ TREATS = [
 ]
 
 GAME_LIST_ORDER = [
-    "Ticket", "Sprinkler Builder", "Gumdrops", "Coconut", "Stinger", "Micro-Converter",
+    "Ticket", "Sprinkler Builder", "Gumdrops", "Coconut", "Stinger", "Snowflake", "Micro-Converter",
     "Honeysuckle", "Whirligig", "Field Dice", "Smooth Dice", "Loaded Dice", "Jelly Beans",
     "Red Extract", "Blue Extract", "Glitter", "Glue", "Oil", "Enzymes", "Tropical Drink",
     "Purple Potion", "Super Smoothie", "Marshmallow Bee", "Magic Bean", "Festive Bean",

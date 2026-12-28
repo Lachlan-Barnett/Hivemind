@@ -1,20 +1,17 @@
 from difflib import get_close_matches
 
-from PIL import Image
-
 from bss_data import GAME_LIST_ORDER, HOW_TO_GET, RECIPES
 from bss_preview import PreviewWindow
 from bss_prompt import Cancelled, read_line
 from bss_inventory_match import (
-    EXTRA_TEMPLATE_SEPARATOR, FULL_NAME_BAND_MIN_HEIGHT, GLYPH_TEMPLATE_DIR, NAME_TEMPLATE_DIR, REFERENCE_CARD_WIDTH,
-    TINY_GLYPH_TEMPLATE_DIR, _mask_mismatch, band_difference, glyph_mask, load_glyph_templates, name_band,
-    parse_quantity, quantity_glyphs,
-    reset_tiny_templates, tiny_quantity_glyphs, to_template_height,
+    DIGIT_TEMPLATE_DIR, EXTRA_TEMPLATE_SEPARATOR, FULL_NAME_BAND_MIN_HEIGHT, NAME_TEMPLATE_DIR,
+    REFERENCE_CARD_WIDTH, band_difference, digit_differences, digit_picture, load_digit_templates,
+    name_band, parse_quantity, quantity_glyphs, template_item_name, to_template_height,
 )
 
 GLYPH_FILE_NAMES = {"/": "slash"}
-TINY_FONT_MIN_DIGITS = 6
-LEARN_MIN_DISTANCE_TO_OTHERS = 0.3
+LEARN_MIN_DISTANCE_TO_OTHERS = 10
+NAME_ZOOM = 3
 
 
 SAME_UNKNOWN_MAX_DIFF = 3.0
@@ -24,6 +21,21 @@ def known_item_names():
     names = set(GAME_LIST_ORDER) | set(HOW_TO_GET) | set(RECIPES)
     names |= {ing for recipe in RECIPES.values() for ing, _ in recipe}
     return sorted(names)
+
+
+def known_names():
+    """Every item name the app knows, by its lower-case spelling."""
+    names = set(known_item_names()) | {template_item_name(p.stem) for p in NAME_TEMPLATE_DIR.glob("*.png")}
+    return {name.lower(): name for name in names}
+
+
+def match_known(text):
+    """The item this text names. One slip in a long name is allowed, but no more, since some names differ by a word."""
+    known, text = known_names(), text.strip(" .,'").lower()
+    if text in known:
+        return known[text]
+    close = get_close_matches(text, known, n=1, cutoff=0.95)
+    return known[close[0]] if close else None
 
 
 def canonical_name(typed):
@@ -46,43 +58,44 @@ def save_template(name, band):
     return path
 
 
-def _looks_like_another_digit(mask, size, char, existing):
-    return any(other != char and _mask_mismatch(mask, size, t_mask, t_size) < LEARN_MIN_DISTANCE_TO_OTHERS
-               for other, t_mask, t_size in existing)
+def read_name(band):
+    """The item's name read with Windows OCR, or None unless it's an item the app knows."""
+    from bee_ocr import OcrUnavailable, read_lines
+
+    try:
+        text = " ".join(line.text for line in read_lines(band.convert("RGB"), NAME_ZOOM))
+    except OcrUnavailable:
+        return None
+    return match_known(text)
 
 
-def _save_glyphs(glyphs, chars, folder):
-    folder.mkdir(parents=True, exist_ok=True)
-    existing = load_glyph_templates(folder)
-    tag = f"learned{len(list(folder.glob('*.png')))}"
-    saved = 0
-    for i, (comp, char) in enumerate(zip(glyphs, chars)):
-        mask, size = glyph_mask(comp)
-        if _looks_like_another_digit(mask, size, char, existing):
-            continue
-        img = Image.new("L", size, 0)
-        for x, y in mask:
-            img.putpixel((x, y), 255)
-        img.save(folder / f"{GLYPH_FILE_NAMES.get(char, char)}_{tag}_{i:02d}.png")
-        saved += 1
-    return saved
+def name_unmatched_cards(shot, rows, name_templates):
+    """Reads names the saved pictures didn't match (the game redrew its text) and saves them. True if it learned any."""
+    learned = False
+    for row in rows:
+        if row["name"] is None and row["card"][1] - row["card"][0] >= FULL_NAME_BAND_MIN_HEIGHT:
+            band = name_band(shot, row["card"])
+            name = read_name(band)
+            if name:
+                path = save_template(name, band)
+                name_templates[path.stem] = to_template_height(band)
+                learned = True
+    return learned
 
 
 def learn_amount_digits(shot, card, shown):
-    digits = sum(c.isdigit() for c in shown.split("/")[0])
-    if digits >= TINY_FONT_MIN_DIGITS:
-        tiny = tiny_quantity_glyphs(shot, card)
-        if len(tiny) != len(shown):
-            return False
-        _save_glyphs(tiny, list(shown), TINY_GLYPH_TEMPLATE_DIR)
-        reset_tiny_templates()
-        return True
-    pieces = quantity_glyphs(shot, card)
-    glyphs = [g for g in pieces if "char" not in g]
-    chars = [c for c in shown if c != "/"] if any("char" in g for g in pieces) else list(shown)
-    if len(glyphs) != len(chars):
+    glyphs = quantity_glyphs(shot, card)
+    if len(glyphs) != len(shown):
         return False
-    _save_glyphs(glyphs, chars, GLYPH_TEMPLATE_DIR)
+    DIGIT_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    existing = load_digit_templates()
+    tag = f"learned{len(existing)}"
+    for i, (comp, char) in enumerate(zip(glyphs, shown)):
+        picture = digit_picture(shot, comp)
+        others = [diff for other, diff in digit_differences(picture, existing).items() if other != char]
+        if others and min(others) < LEARN_MIN_DISTANCE_TO_OTHERS:
+            continue
+        picture.save(DIGIT_TEMPLATE_DIR / f"{GLYPH_FILE_NAMES.get(char, char)}_{tag}_{i:02d}.png")
     return True
 
 
@@ -94,6 +107,9 @@ class UnreadAmounts:
         for row in rows:
             if row["name"] and row["qty"] is None and row["name"] not in self.cards:
                 self.cards[row["name"]] = (shot, row["card"])
+
+    def add(self, name, shot, card):
+        self.cards.setdefault(name, (shot, card))
 
     def forget(self, names):
         for name in names:

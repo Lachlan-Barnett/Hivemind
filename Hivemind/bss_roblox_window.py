@@ -35,6 +35,18 @@ REFERENCE_NAME_PLUS_DESC = 80
 NAME_TO_DESC_RATIO = (0.5, 0.85)
 MIN_DESC_RUN = 20
 
+GRID_COLUMNS = 4
+GRID_PITCH_TO_CELL = (1.04, 1.2)
+GRID_MIN_CELL_SHADE = 220
+GRID_MIN_CELL_WIDTH = 25
+GRID_MIN_ROWS = 3
+GRID_LABEL = "grid view"
+GRID_LABEL_AREA = (0.25, 0.45)
+GRID_LABEL_ZOOM = 2
+GRID_BOX_LEFT_OF_LABEL = 1.1
+GRID_TICK_MIN_LIGHT = 200
+TOP_NOTCHES = 150
+
 EGG_SEARCH_FRACTION = (0.2, 0.3)
 EGG_ASPECT = (0.6, 1.05)
 EGG_MIN_FILL = 0.6
@@ -192,8 +204,95 @@ def usual_items_button_spot():
     return round(USUAL_ITEMS_BUTTON[0] * height_scale), round(USUAL_ITEMS_BUTTON[1] * height_scale)
 
 
-def ensure_items_menu_open():
+def grid_rows(strip):
+    """The pixel rows that cross four equal light cells, as (y, [(x0, x1), ...])."""
+    gray = strip.convert("L")
+    rows = []
+    for y in range(gray.height):
+        line = gray.crop((0, y, gray.width, y + 1)).tobytes()
+        runs, start = [], None
+        for x, shade in enumerate(line + b"\0"):
+            if shade >= GRID_MIN_CELL_SHADE:
+                start = x if start is None else start
+            elif start is not None:
+                if x - start >= GRID_MIN_CELL_WIDTH:
+                    runs.append((start, x))
+                start = None
+        cells = runs[:GRID_COLUMNS]
+        if len(cells) < GRID_COLUMNS:
+            continue
+        width = cells[0][1] - cells[0][0]
+        pitches = [b[0] - a[0] for a, b in zip(cells, cells[1:])]
+        if (all(abs(b - a - width) <= 2 for a, b in cells) and max(pitches) - min(pitches) <= 2
+                and GRID_PITCH_TO_CELL[0] <= pitches[0] / width <= GRID_PITCH_TO_CELL[1]):
+            rows.append((y, cells))
+    return rows
+
+
+def grid_centre(strip):
+    """The middle of the item grid, or None if it isn't showing."""
+    rows = grid_rows(strip)
+    if len(rows) < GRID_MIN_ROWS:
+        return None
+    cells = rows[0][1]
+    return (cells[0][0] + cells[-1][1]) // 2, pyautogui.size().height // 2
+
+
+def find_grid_box(strip):
+    """The Grid View tick box as (x, y, ticked). It's only on screen while the Items menu is scrolled to the top."""
+    from bee_ocr import read_lines
+
+    area = strip.crop((0, 0, round(strip.width / STRIP_WIDTH_FRACTION * GRID_LABEL_AREA[0]),
+                       round(strip.height * GRID_LABEL_AREA[1])))
+    for line in read_lines(area, GRID_LABEL_ZOOM):
+        if GRID_LABEL not in line.text.lower():
+            continue
+        words = [w for w in line.words if w[0].lower() in GRID_LABEL.split()]
+        height = max(w[4] for w in words) - min(w[2] for w in words)
+        x = round(min(w[1] for w in words) - GRID_BOX_LEFT_OF_LABEL * height)
+        y = round((min(w[2] for w in words) + max(w[4] for w in words)) / 2)
+        reach = max(round(height / 3), 2)
+        box = strip.crop((x - reach, y - reach, x + reach + 1, y + reach + 1)).convert("L")
+        return x, y, max(box.tobytes()) >= GRID_TICK_MIN_LIGHT
+    return None
+
+
+def set_grid_view(on):
+    """Ticks or unticks Grid View. The mouse must already be over the Items menu."""
+    scroll_notches(TOP_NOTCHES)
+    wait(NUDGE_SETTLE_SECONDS + MENU_SETTLE_SECONDS / 2)
+    box = find_grid_box(capture_strip())
+    if box is None:
+        return False
+    x, y, ticked = box
+    if ticked != on:
+        hover((x, y))
+        pyautogui.click()
+        wait(MENU_SETTLE_SECONDS / 2)
+    return True
+
+
+def layout_in_list_view():
+    """The list's layout and whether Grid View had to be turned off to see it. (None, False) if the menu isn't open."""
+    strip = capture_strip()
+    layout = detect_layout(strip)
+    if layout:
+        return layout, False
+    centre = grid_centre(strip)
+    if centre is None:
+        return None, False
+    hover(centre)
+    if not set_grid_view(False):
+        sys.exit("Couldn't find the Grid View box -- untick it in the Items menu and re-run.")
     layout = detect_layout(capture_strip())
+    if layout is None:
+        sys.exit("Couldn't switch the Items menu to list view -- untick Grid View and re-run.")
+    print("switched Grid View off for the scan")
+    return layout, True
+
+
+def ensure_items_menu_open():
+    layout, was_grid = layout_in_list_view()
     if layout:
         print("===== Detected Open Inventory =====")
     else:
@@ -208,7 +307,7 @@ def ensure_items_menu_open():
             hover(spot)
             pyautogui.click()
             wait(MENU_SETTLE_SECONDS)
-            layout = detect_layout(capture_strip())
+            layout, was_grid = layout_in_list_view()
             if layout:
                 break
         if layout is None:
@@ -216,4 +315,4 @@ def ensure_items_menu_open():
     print(f"inventory open (UI scale {layout.scale:g})\n")
     check_stop()
     hover(layout.list_centre())
-    return layout
+    return layout, was_grid

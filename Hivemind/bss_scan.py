@@ -6,11 +6,13 @@ from bss_abort import arm, photos_first, release, taking_photos, wait
 from bss_data import game_list_key
 from bss_honey import honey_with_short_form, read_honey_photos, take_honey_photo
 from bss_inventory_match import (
-    FULL_NAME_BAND_MIN_HEIGHT, band_difference, build_debug_image, find_cards, load_glyph_templates, load_name_templates, name_band,
+    FULL_NAME_BAND_MIN_HEIGHT, band_difference, build_debug_image, find_cards, load_digit_templates, load_name_templates, missing_cards,
+    name_band,
     process_image, record_positions,
 )
-from bss_learn import UnknownCards, UnreadAmounts
-from bss_roblox_window import capture_strip, ensure_items_menu_open, focus_roblox, scroll_notches
+from bss_grid import amounts_agree, photograph_grid, read_grid
+from bss_learn import UnknownCards, UnreadAmounts, name_unmatched_cards
+from bss_roblox_window import capture_strip, ensure_items_menu_open, focus_roblox, scroll_notches, set_grid_view
 from window_place import put_back
 from app_paths import APP_DIR
 
@@ -22,12 +24,15 @@ MAX_SCREENS = 30
 SETTLE_SECONDS = 0.1
 SAME_CARD_MAX_DIFF = 6.0
 NONE_LEFT = "0 (none in your items)"
+NO_AMOUNT = "no amount shown"
+JELLY = " Bee Jelly"
 
 
 def clear_old_screenshots():
     SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    for old in SCREENSHOT_DIR.glob("shot_*.png"):
-        old.unlink()
+    for pattern in ("shot_*.png", "grid_*.png", "hover_*.png"):
+        for old in SCREENSHOT_DIR.glob(pattern):
+            old.unlink()
 
 
 def full_bands(im):
@@ -107,17 +112,25 @@ def capture_all_screens(layout):
     return shots, gaps
 
 
-def read_photos(shots, tracked, unknown, unread_amounts, first_number=1):
-    name_templates, glyph_templates = load_name_templates(), load_glyph_templates()
-    found, unread, positions = {}, {}, {}
-    for n, shot in enumerate(shots, first_number - 1):
+def read_photos(shots, tracked, unknown, unread_amounts):
+    name_templates, digit_templates = load_name_templates(), load_digit_templates()
+    found, unread, positions, cards, hidden = {}, {}, {}, {}, False
+    for n, shot in enumerate(shots):
         photos_first()
         out = SCREENSHOT_DIR / f"shot_{n + 1:02d}.png"
         shot.save(out)
-        rows = process_image(shot, name_templates, glyph_templates)
+        rows = process_image(shot, name_templates, digit_templates)
+        if name_unmatched_cards(shot, rows, name_templates):
+            rows = process_image(shot, name_templates, digit_templates)
         unknown.collect(shot, rows)
-        rows = [r for r in rows if r["name"] in tracked]
-        unread_amounts.collect(shot, rows)
+        if missing_cards([r["card"] for r in rows]) or any(r["name"] is None for r in rows):
+            hidden = True
+            print("  a card here wasn't recognised, so nothing will be marked as run out from this round")
+        rows = [r for r in rows if r["name"]]
+        # Some cards never show an amount (tools, jellies you've run out of), so only ask about those if they're needed.
+        unread_amounts.collect(shot, [r for r in rows if r["qty_raw"] or r["name"] in tracked])
+        for row in rows:
+            cards.setdefault(row["name"], (shot, row["card"]))
         build_debug_image(shot, rows).save(out.with_name(out.stem + "_debug.png"))
         record_positions(positions, rows, n)
 
@@ -130,44 +143,53 @@ def read_photos(shots, tracked, unknown, unread_amounts, first_number=1):
             else:
                 found[row["name"]] = row["qty"]
                 read_here.append(f"{row['name']}={row['qty']}")
-        print(f"tracked item/s: {', '.join(read_here)}" if read_here else "no tracked items read")
+        print(f"resources: {', '.join(read_here)}" if read_here else "no resources read")
         print()
-    print("===== End Of Photos =====\n")
-    return found, unread, positions
+    return found, unread, positions, cards, hidden
 
 
 def report(honey, found, unread, positions, tracked, last_scan_path, gone=()):
     read_rows = sorted(((name, f"{qty:,}") for name, qty in found.items()), key=lambda r: positions[r[0]])
     gone_rows = [(name, NONE_LEFT) for name in sorted(gone, key=game_list_key)]
     honey_row = [("Honey", honey_with_short_form(honey))] if honey is not None else []
-    not_read = [(name, f"read '{raw}'") for name, raw in unread.items() if name not in found]
+    not_read = [(name, f"read '{raw}'" if raw else NO_AMOUNT) for name, raw in unread.items() if name not in found]
     not_read.sort(key=lambda r: positions[r[0]])
     not_seen = [(name, "not seen") for name in sorted(tracked - set(found) - set(unread) - set(gone), key=game_list_key)]
 
     honey_missing = [("Honey", "not read")] if honey is None else []
     last_scan_path.write_text(json.dumps(honey_row + read_rows + gone_rows + not_read, indent=2), encoding="utf-8")
 
-    print("===== Tracked Items Read =====")
+    print("===== Resources Read =====")
     print_table(honey_row + read_rows + gone_rows)
-    print("===== Tracked Items Not Read =====")
+    print("===== Resources Not Read =====")
     print_table(honey_missing + not_read + not_seen)
 
 
 def reread_saved_photos(honey, tracked, inventory_path, last_scan_path):
     from PIL import Image
 
-    name_templates, glyph_templates = load_name_templates(), load_glyph_templates()
+    name_templates, digit_templates = load_name_templates(), load_digit_templates()
     found, unread, positions = {}, {}, {}
     shots = sorted(p for p in SCREENSHOT_DIR.glob("shot_*.png") if not p.stem.endswith("_debug"))
     for n, path in enumerate(shots):
-        rows = [r for r in process_image(Image.open(path).convert("RGB"), name_templates, glyph_templates)
-                if r["name"] in tracked]
+        rows = [r for r in process_image(Image.open(path).convert("RGB"), name_templates, digit_templates)
+                if r["name"]]
         record_positions(positions, rows, n)
         for row in rows:
             if row["qty"] is None:
                 unread[row["name"]] = row["qty_raw"]
             else:
                 found[row["name"]] = row["qty"]
+    count_empty_jellies(found, unread)
+    # These are only the list's photos, so keep what Grid View filled in and what the rounds still disagree on.
+    before = dict(json.loads(last_scan_path.read_text(encoding="utf-8"))) if last_scan_path.exists() else {}
+    for name in set(found) | set(unread):
+        amount = before.get(name, "")
+        if amount.startswith("read '") and " or " in amount:
+            found.pop(name, None)
+            unread[name] = amount[len("read '"):-1]
+        elif name not in found and amount.replace(",", "").isdigit():
+            found[name] = int(amount.replace(",", ""))
     inventory = json.loads(inventory_path.read_text(encoding="utf-8")) if inventory_path.exists() else {}
     inventory.update(found)
     inventory_path.write_text(json.dumps(inventory, indent=2), encoding="utf-8")
@@ -194,41 +216,64 @@ def take_photos():
     clear_old_screenshots()
     print("===== Taking Photos =====")
     honey_shots = [take_honey_photo()]
-    layout = ensure_items_menu_open()
-    rounds = []
-    for number in (1, 2):
-        shots, gaps = capture_all_screens(layout)
-        print(f"round {number}: {len(shots)} photos of your items" + (" (a scroll may have skipped some)" if gaps else ""))
-        rounds.append((shots, gaps))
+    layout, was_grid = ensure_items_menu_open()
+    shots, gaps = capture_all_screens(layout)
+    print(f"round 1: {len(shots)} photos of the list" + (" (a scroll may have skipped some)" if gaps else ""))
+    grid, grid_whole = [], False
+    if set_grid_view(True):
+        grid, grid_whole = photograph_grid(SCREENSHOT_DIR)
+        print(f"round 2: {len(grid)} items photographed in Grid View" + ("" if grid_whole else " (a scroll may have skipped some)"))
+        if not was_grid:   # shortcut: a scan stopped with Esc leaves the menu in whichever view it was using
+            set_grid_view(False)
+    else:
+        print("round 2 skipped: couldn't find the Grid View box")
     honey_shots.append(take_honey_photo())
     print("all photos taken -- the game is yours again\n")
-    return honey_shots, rounds
+    return honey_shots, shots, gaps, grid, grid_whole
+
+
+def read_grid_round(grid, found, unread, positions, cards, unread_amounts):
+    """Fills in what the list round missed. Where the two rounds disagree, the player is asked. Returns the names seen."""
+    if not grid:
+        return set()
+    print("===== Reading Grid View =====")
+    seen = read_grid(grid, load_digit_templates())
+    print(f"{len(seen)} of {len(grid)} items named")
+    for order, (name, item) in enumerate(seen.items()):
+        positions.setdefault(name, (1, order))
+        if item.qty is None:
+            if name not in found:
+                unread.setdefault(name, item.raw)
+        elif name not in found:
+            found[name] = item.qty
+            print(f"filled in from Grid View: {name}={item.qty}")
+        elif amounts_agree(found[name], item.qty):
+            found[name] = item.qty
+        else:
+            print(f"the rounds disagree on {name}: list {found[name]}, grid {item.qty}")
+            unread[name] = f"{found.pop(name)} or {item.qty}"
+            unread_amounts.add(name, *cards[name])
+    print()
+    return set(seen)
 
 
 def read_scan(photos, tracked, inventory_path, last_scan_path):
-    honey_shots, rounds = photos
+    honey_shots, shots, gaps, grid, grid_whole = photos
     honey = read_honey_photos(honey_shots)
     unknown, unread_amounts = UnknownCards(), UnreadAmounts()
     old = json.loads(inventory_path.read_text(encoding="utf-8")) if inventory_path.exists() else {}
-    found, unread, positions, complete, first_number = {}, {}, {}, False, 1
-    for number, (shots, gaps) in enumerate(rounds, 1):
-        print(f"===== Reading Round {number} =====")
-        found_n, unread_n, positions_n = read_photos(shots, tracked, unknown, unread_amounts, first_number)
-        first_number += len(shots)
-        complete = complete or not gaps
-        for name, qty in found_n.items():
-            if name not in found:
-                found[name] = qty
-                positions.setdefault(name, positions_n[name])
-        for name, raw in unread_n.items():
-            if name not in found and name not in unread:
-                unread[name] = raw
-                positions.setdefault(name, positions_n[name])
+    print("===== Reading The List =====")
+    found, unread, positions, cards, hidden = read_photos(shots, tracked, unknown, unread_amounts)
+    seen = read_grid_round(grid, found, unread, positions, cards, unread_amounts)
+    count_empty_jellies(found, unread)
+    print("===== End Of Photos =====\n")
     unread_amounts.forget(found)
 
-    # An item missing from a round that saw the whole list has run out, so it's 0 now.
-    # If both rounds may have skipped part of the list, its old amount is kept and it's listed as not seen.
-    gone = unseen(tracked, found, unread) if complete else []
+    # Something missing from a round that saw everything has run out, so it's 0 now.
+    # If neither round is sure it saw everything, the old amount is kept and it's listed as not seen.
+    complete = not (gaps or hidden) or (grid_whole and len(seen) == len(grid) > 0)
+    owned_before = {name for name, amount in old.items() if amount}
+    gone = unseen(tracked | owned_before, found, unread) if complete else []
     if gone:
         print(f"none left of: {', '.join(sorted(gone, key=game_list_key))}\n")
     inventory = dict(old)
@@ -239,6 +284,13 @@ def read_scan(photos, tracked, inventory_path, last_scan_path):
     inventory_path.write_text(json.dumps(inventory, indent=2), encoding="utf-8")
     report(honey, found, unread, positions, tracked, last_scan_path, gone)
     return inventory, unknown, unread_amounts, honey
+
+
+def count_empty_jellies(found, unread):
+    """A bee jelly you've run out of stays in the menu with no amount on it, so that means 0."""
+    for name in [n for n, raw in unread.items() if not raw and n.endswith(JELLY) and n not in found]:
+        found[name] = 0
+        del unread[name]
 
 
 def unseen(tracked, found, unread):

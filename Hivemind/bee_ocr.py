@@ -1,4 +1,5 @@
 import asyncio
+import re
 
 from PIL import Image
 
@@ -57,3 +58,21 @@ def read_lines(image, zoom=1, offset=(0, 0)):
         if words:
             lines.append(Line(line.text, words))
     return lines
+
+
+def complete_number(raw, picture):
+    """Fills in the ? digits of a partly read number, if Windows OCR agrees with every digit that was read."""
+    known = raw.lstrip("x")
+    if "?" not in known or known.count("?") * 2 > len(known):
+        return None
+    pattern = re.compile(known.replace("?", "[0-9]"))
+    for zoom in (3, 4, 6):
+        try:
+            lines = read_lines(picture, zoom)
+        except OcrUnavailable:
+            return None
+        for line in lines:
+            digits = re.sub("[^0-9/]", "", line.text)
+            if pattern.fullmatch(digits):
+                return raw[:len(raw) - len(known)] + digits
+    return None

@@ -6,13 +6,16 @@ from app_paths import APP_DIR
 THEMES = {
     "Honey": dict(BASE="clam", IS_DARK=True, BG="#14161b", CARD="#1d2028", CARD_ALT="#252933", ROW_ALT="#21252e",
                   BORDER="#2f3542", TEXT="#ece9e3", MUTED="#8f98a8", HONEY="#f5b82e", HONEY_HOVER="#ffc94d",
-                  HONEY_PRESSED="#d99a12", INK="#1a1405", GREEN="#62d394", ORANGE="#ff9f43", RED="#ff6b6b"),
+                  HONEY_PRESSED="#d99a12", INK="#1a1405", GREEN="#62d394", ORANGE="#ff9f43", RED="#ff6b6b",
+                  PURPLE="#c9a0ff", PURPLE_CELL="#35284d"),
     "Dark": dict(BASE="clam", IS_DARK=True, BG="#1f1f1f", CARD="#2b2b2b", CARD_ALT="#333333", ROW_ALT="#303030",
                  BORDER="#454545", TEXT="#ffffff", MUTED="#a8a8a8", HONEY="#4cc2ff", HONEY_HOVER="#79d3ff",
-                 HONEY_PRESSED="#2fa8e6", INK="#000000", GREEN="#6ccb5f", ORANGE="#fcb14b", RED="#ff99a4"),
+                 HONEY_PRESSED="#2fa8e6", INK="#000000", GREEN="#6ccb5f", ORANGE="#fcb14b", RED="#ff99a4",
+                 PURPLE="#d0abff", PURPLE_CELL="#43335a"),
     "Light": dict(BASE="vista", IS_DARK=False, BG="#f0f0f0", CARD="#f0f0f0", CARD_ALT="#ffffff", ROW_ALT="#f5f5f5",
                   BORDER="#d0d0d0", TEXT="#000000", MUTED="#6d6d6d", HONEY="#0067c0", HONEY_HOVER="#1975c5",
-                  HONEY_PRESSED="#005ba1", INK="#ffffff", GREEN="#107c10", ORANGE="#c24e00", RED="#c42b1c"),
+                  HONEY_PRESSED="#005ba1", INK="#ffffff", GREEN="#107c10", ORANGE="#c24e00", RED="#c42b1c",
+                  PURPLE="#6b2fb3", PURPLE_CELL="#e9dcf9"),
 }
 DEFAULT_THEME = "Honey"
 SETTINGS_PATH = APP_DIR / "data" / "hivemind_settings.json"
@@ -151,7 +154,7 @@ def apply_theme(root):
 
     style.configure("TNotebook", background=CARD, borderwidth=0, tabmargins=(8, 8, 8, 0),
                     bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
-    style.configure("TNotebook.Tab", background=CARD, foreground=MUTED, padding=(16, 8), borderwidth=0,
+    style.configure("TNotebook.Tab", background=CARD, foreground=MUTED, padding=(11, 8), borderwidth=0,
                     font=FONT_BOLD, bordercolor=CARD, lightcolor=CARD, darkcolor=CARD, focuscolor=CARD)
     style.map("TNotebook.Tab", background=[("selected", CARD_ALT), ("active", CARD_ALT)],
               foreground=[("selected", HONEY), ("active", TEXT)],
