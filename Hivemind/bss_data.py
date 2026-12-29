@@ -35,6 +35,7 @@ GAME_LIST_ORDER = [
     "Pink Balloon", "Red Balloon", "White Balloon", "Black Balloon", "Soft Wax", "Hard Wax",
     "Caustic Wax", "Swirled Wax", "Turpentine", "Paper Planter", "Ticket Planter",
     "Sticker Planter", "Plastic Planter", "Candy Planter", "Blue Clay Planter", "Tacky Planter",
+    "Heat-Treated Planter", "Petal Planter", "The Planter Of Plenty",
     "Basic Egg", "Silver Egg", "Gold Egg", "Diamond Egg", "Mythic Egg", "Star Egg", "Gifted Silver Egg",
     "Gifted Gold Egg", "Gifted Diamond Egg", "Gifted Mythic Egg", "Choose-A-Mythic Egg", "Royal Jelly", "Star Jelly",
 ]

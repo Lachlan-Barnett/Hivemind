@@ -7,7 +7,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from PIL import Image, ImageDraw, ImageFont
 
-from bss_grid import GridItem, find_label, grid_cells, load_icons, match_icon, read_grid, read_label, rows_joined, _icons, ICON_DIR
+from bss_grid import GridItem, find_label, grid_cells, load_icons, load_wiki_icons, match_icon, read_grid, read_label, rows_joined, _icons, ICON_DIR, WIKI_MAX_DIFF
 from bss_inventory_match import find_cards, load_digit_templates, missing_cards, name_band, process_image, read_quantity
 from bss_learn import read_name
 from bss_scan import count_without_amounts
@@ -46,6 +46,13 @@ assert read_label(find_label(grid, hovered, cells[1][1], cells[1])) == "Field Di
 by_picture = list(read_grid([GridItem(grid.crop(cell), None) for row in cells for cell in row], digits))
 assert len(by_picture) == 36 and by_picture[:3] == ["Ticket", "Sprinkler Builder", "Gumdrops"], by_picture
 assert match_icon(Image.open(ICON_DIR / "Gingerbread Bear.png").convert("RGB"), load_icons()) is None
+
+# A wiki picture finds its own item in the game's pictures and nothing else, and the wiki pictures don't match each other.
+wiki = load_wiki_icons()
+named = {path.stem: match_icon(Image.open(path).convert("RGB"), wiki, WIKI_MAX_DIFF) for path in ICON_DIR.glob("*.png")}
+assert len(wiki) == 15 and {game: name for game, name in named.items() if name} == {"Comforting Vial": "Comforting Vial"}, named
+for name, pixels in wiki.items():
+    assert match_icon(Image.frombytes("RGB", (24, 14), pixels), wiki, WIKI_MAX_DIFF) == name
 
 found, unread = {}, {"Sprinkler Builder": "", "Bear Bee Jelly": "", "Glue": ""}
 count_without_amounts(found, unread)

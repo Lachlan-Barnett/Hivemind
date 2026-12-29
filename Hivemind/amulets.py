@@ -78,6 +78,11 @@ def amulet_kind(text):
     return next((kind for kind in AMULET_TYPES if kind.lower() in lowered), None)
 
 
+def family(kind):
+    """The amulet without its tier. You only wear one of each."""
+    return re.sub(r"^(Supreme|Diamond|Gold|Silver|Bronze) ", "", kind)
+
+
 def passive_in(text):
     lowered = text.lower()
     return next((passive for passive in PASSIVES if passive.lower() in lowered), None)

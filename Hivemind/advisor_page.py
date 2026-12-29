@@ -19,6 +19,8 @@ from sources import load_sources
 APP_TITLE = "Hivemind"
 PAGE_TITLE = "Advisor"
 ROBLOX_TITLE = "Roblox"
+AMULET_DIR = APP_DIR / "templates" / "amulets"
+AMULET_SIZE = 48
 SCREENSHOT_DIR = APP_DIR / "screenshots" / "amulets"
 GRAB_DELAY_MS = 1200
 MAX_HEX_RADIUS = 34
@@ -314,9 +316,13 @@ class AdvisorPage(tk.Frame):
             side="left", padx=(10, 0))
         self.save_buttons = ttk.Frame(buttons, style="Card.TFrame")
         self.save_buttons.pack(side="right")
-        self.verdict = tk.Label(frame, text="", font=("Segoe UI Semibold", 18), anchor="w", justify="left",
+        banner = tk.Frame(frame, background=theme.CARD_ALT, bd=0)
+        banner.grid(row=2, column=0, sticky="ew")
+        self.amulet_pictures = tk.Frame(banner, background=theme.CARD_ALT, bd=0)
+        self.amulet_pictures.pack(side="right", fill="y")
+        self.verdict = tk.Label(banner, text="", font=("Segoe UI Semibold", 18), anchor="w", justify="left",
                                 padx=16, pady=10, bd=0, background=theme.CARD_ALT, foreground=theme.TEXT)
-        self.verdict.grid(row=2, column=0, sticky="ew")
+        self.verdict.pack(side="left", fill="both", expand=True)
         auto_wrap(self.verdict, margin=32)
         self.reasons = ttk.Label(frame, text="", style="Card.TLabel", justify="left")
         self.reasons.grid(row=3, column=0, sticky="ew", pady=(4, 8))
@@ -408,6 +414,8 @@ class AdvisorPage(tk.Frame):
 
     def save_amulet(self, amulet):
         kind = amulet.kind or "Amulet"
+        if kind != amulets.family(kind):
+            self.owned = {name: worn for name, worn in self.owned.items() if amulets.family(name) != amulets.family(kind)}
         self.owned[kind] = amulet
         amulets.save_owned(self.owned)
         honey_history.note_amulet(kind)
@@ -455,6 +463,7 @@ class AdvisorPage(tk.Frame):
             tags = ("key",) if row[-1] in ("Key", "High") else ("none",) if row[-1] in ("None", amulets.NOT_RATED) else ()
             tree.insert("", "end", values=values, tags=tags)
         self.amulet_sorter.apply(tree)
+        self.show_pictures()
         aims = amulets.COLOURS[colour]["aim"] + amulets.GENERAL
         neck = honey_history.bottleneck(self.sources["runs"])
         if neck:
@@ -463,6 +472,23 @@ class AdvisorPage(tk.Frame):
         self.aims.delete("1.0", "end")
         self.aims.insert("end", f"What to aim for with a {colour.lower()} hive:\n" + "\n".join("•  " + a for a in aims))
         self.aims.configure(state="disabled")
+
+    def show_pictures(self):
+        """The amulets just read, or else the ones saved as yours."""
+        for child in self.amulet_pictures.winfo_children():
+            child.destroy()
+        shown = (list(zip(("Old", "New"), (a.kind for a in self.last_read))) if len(self.last_read) == 2 else
+                 [(amulet.kind, amulet.kind) for amulet in self.last_read or self.owned.values()])
+        for caption, kind in shown:
+            path = AMULET_DIR / f"{kind}.webp"
+            if not path.exists():   # the screen didn't say which tier it is
+                continue
+            with Image.open(path) as picture:
+                photo = ImageTk.PhotoImage(picture.convert("RGBA").resize((AMULET_SIZE, AMULET_SIZE), Image.LANCZOS))
+            label = tk.Label(self.amulet_pictures, image=photo, text=caption.removesuffix(" Amulet"), compound="top",
+                             font=theme.FONT_SMALL, background=theme.CARD_ALT, foreground=theme.MUTED, bd=0)
+            label.image = photo   # tkinter drops a picture nothing holds on to
+            label.pack(side="left", padx=8, pady=6)
 
     def show_verdict(self, text, colour_name=None):
         background = getattr(theme, colour_name) if colour_name else theme.CARD_ALT

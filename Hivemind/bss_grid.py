@@ -30,6 +30,10 @@ LABEL_SAME_SHARE = 0.05
 LABEL_ZOOM = 3
 COUNT_DRIFT = (5, 0.02)
 ICON_DIR = TEMPLATE_DIR / "icons"
+WIKI_DIR = TEMPLATE_DIR / "wiki_icons"
+WIKI_BOX, WIKI_CENTRE = 54, (34.25, 33.75)   # where the game draws an item in a cell, measured on the Comforting Vial
+WIKI_MAX_DIFF = 4.5   # the wiki's Comforting Vial differs by 2.6 from the game's, and the closest other item by 6.8
+CELL_COLOUR = (234, 238, 237)
 ICON_MAX_DIFF = 0.5   # the same icon differs by about 0.1 between photos, and different ones by 1.1 or more
 
 
@@ -228,11 +232,32 @@ def load_icons():
     return icons
 
 
-def match_icon(icon, icons):
+def wiki_icon(picture):
+    """A wiki picture drawn the way the game draws it in a cell."""
+    picture = picture.convert("RGBA")
+    picture = picture.crop(picture.getchannel("A").getbbox())
+    zoom = 4   # drawn big and shrunk, so it can sit between two pixels
+    scale = WIKI_BOX * zoom / max(picture.size)
+    picture = picture.resize((round(picture.width * scale), round(picture.height * scale)), Image.LANCZOS)
+    cell = Image.new("RGB", (CELL_SIZE * zoom, CELL_SIZE * zoom), CELL_COLOUR)
+    x, y = (round(middle * zoom - side / 2) for middle, side in zip(WIKI_CENTRE, picture.size))
+    cell.paste(picture, (x, y), picture)
+    return icon_of(cell.resize((CELL_SIZE, CELL_SIZE), Image.BOX))
+
+
+def load_wiki_icons():
+    icons = {}
+    for path in WIKI_DIR.glob("*.webp"):
+        with Image.open(path) as picture:
+            icons[path.stem] = _icon_pixels(wiki_icon(picture))
+    return icons
+
+
+def match_icon(icon, icons, max_diff=ICON_MAX_DIFF):
     """The item with this picture, or None if there isn't one or several share it (the two gingerbread bears)."""
     pixels = _icon_pixels(icon)
     close = [name for name, saved in icons.items()
-             if sum(abs(a - b) for a, b in zip(pixels, saved)) / len(pixels) <= ICON_MAX_DIFF]
+             if sum(abs(a - b) for a, b in zip(pixels, saved)) / len(pixels) <= max_diff]
     return close[0] if len(close) == 1 else None
 
 
@@ -240,7 +265,7 @@ def read_grid(items, digit_templates):
     """Reads each photo. Returns {name: item}. Items are named by their label, or else by their saved picture.
 
     One that neither can name, or that came up on two amounts, is left out."""
-    found, twice, icons = {}, set(), load_icons()
+    found, twice, icons, wiki_icons = {}, set(), load_icons(), load_wiki_icons()
     for item in items:
         photos_first()
         item.name = read_label(item.label) if item.label is not None else None
@@ -249,7 +274,8 @@ def read_grid(items, digit_templates):
     labelled = {item.name for item in items}
     for item in items:
         if item.name is None:
-            name = match_icon(icon_of(item.cell), icons)
+            icon = icon_of(item.cell)
+            name = match_icon(icon, icons) or match_icon(icon, wiki_icons, WIKI_MAX_DIFF)
             item.name = name if name not in labelled else None
         cell = item.cell
         item.raw, item.qty = read_quantity(cell, (0, AMOUNT_TOP, CELL_SIZE), digit_templates)
@@ -259,7 +285,7 @@ def read_grid(items, digit_templates):
             found[item.name] = item
     for name in twice:
         del found[name]
-    for name in found.keys() - icons.keys():
+    for name in (found.keys() & labelled) - icons.keys():   # only a name read off its label is sure enough to learn from
         ICON_DIR.mkdir(parents=True, exist_ok=True)
         icon_of(found[name].cell).save(ICON_DIR / f"{name}.png")
     return found
