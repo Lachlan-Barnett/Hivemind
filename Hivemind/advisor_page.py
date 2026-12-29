@@ -11,7 +11,7 @@ import swap_cost
 from advice import COLUMNS, HIVE_COLOURS, ROWS, Advice, advise, fit_count, leaning, stage_of, summary
 from advisor_icon import make_icon
 from app_paths import APP_DIR
-from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD
 from bee_data import BEES, MAX_LEVEL
 from sources import load_sources
@@ -155,15 +155,7 @@ class AdvisorPage(tk.Frame):
         self.subtitle = ttk.Label(titles, text="Advice on building a blue, red or white hive, from your scans",
                                   style="Subtitle.TLabel")
         self.header_actions = ttk.Frame(header, style="App.TFrame")
-        colours = ttk.Frame(self.header_actions, style="App.TFrame")
-        colours.pack(side="left", padx=(0, 16))
-        hive_label = ttk.Label(colours, text="Hive", style="Subtitle.TLabel")
-        self.colour_buttons = {}
-        for name in HIVE_COLOURS:
-            self.colour_buttons[name] = ttk.Button(colours, text=name, command=lambda n=name: self.switch_colour(n))
-        wrap_row(colours, [hive_label, *self.colour_buttons.values()], "App.TFrame", gap=4,
-                 limit=lambda: min(self.header_room(), self.header_actions.master.winfo_width()))
-        ttk.Button(self.header_actions, text="⟳  Refresh", style="Accent.TButton", command=self.reload).pack(side="left")
+        self.scan_button = scan_buttons(self.header_actions, "⟳  Scan Amulets", self.start_scan, self.reset)
         self.wrap_header = wrap_row(self.header_actions, self.header_actions.winfo_children(), "App.TFrame",
                                     limit=self.header_room)
         return header
@@ -253,6 +245,13 @@ class AdvisorPage(tk.Frame):
 
     def build_advice(self, parent):
         outer = self.card(parent, padding=(8, 8, 8, 8))
+        colours = ttk.Frame(outer, style="Card.TFrame")
+        colours.pack(fill="x", padx=10, pady=(6, 6))
+        colour_label = ttk.Label(colours, text="Hive colour", style="CardTitle.TLabel")
+        self.colour_buttons = {}
+        for name in HIVE_COLOURS:
+            self.colour_buttons[name] = ttk.Button(colours, text=name, command=lambda n=name: self.switch_colour(n))
+        wrap_row(colours, [colour_label, *self.colour_buttons.values()], "Card.TFrame")
         self.tabs = ttk.Notebook(outer, takefocus=False)
         self.tabs.pack(fill="both", expand=True)
         card = ttk.Frame(self.tabs, style="Card.TFrame", padding=10)
@@ -305,15 +304,14 @@ class AdvisorPage(tk.Frame):
         frame.rowconfigure(4, weight=1)
         intro = ttk.Label(frame, style="Hint.TLabel", justify="left",
                           text="Generate an amulet in game and leave its Keep / Replace screen open (or open an amulet's "
-                               "stats), then press Read from game. Or take a screenshot with Win+Shift+S and press Paste "
-                               "screenshot. It rates the stats for the hive colour picked at the top.")
+                               "stats), then press Scan Amulets. Or take a screenshot with Win+Shift+S and press Paste "
+                               "screenshot. It rates the stats for the hive colour picked above.")
         intro.grid(row=0, column=0, sticky="ew")
         auto_wrap(intro)
         buttons = ttk.Frame(frame, style="Card.TFrame")
         buttons.grid(row=1, column=0, sticky="ew", pady=(10, 10))
-        ttk.Button(buttons, text="Read from game", style="Accent.TButton", command=self.read_from_game).pack(side="left")
         ttk.Button(buttons, text="Paste screenshot", style="Small.TButton", command=self.paste_screenshot).pack(
-            side="left", padx=(10, 0))
+            side="left")
         self.save_buttons = ttk.Frame(buttons, style="Card.TFrame")
         self.save_buttons.pack(side="right")
         banner = tk.Frame(frame, background=theme.CARD_ALT, bd=0)
@@ -352,11 +350,25 @@ class AdvisorPage(tk.Frame):
 
     # ---------- amulets ----------
 
-    def read_from_game(self):
+    def reset(self):
+        if not self.owned and not self.last_read:
+            messagebox.showinfo(APP_TITLE, "Nothing to reset. You haven't read or saved any amulets.")
+            return
+        if self.owned and not messagebox.askyesno(APP_TITLE, "Forget the amulets you saved as yours?\n\n" + "\n".join(sorted(self.owned))):
+            return
+        self.owned, self.last_read = {}, []
+        amulets.save_owned(self.owned)
+        self.refresh()
+        self.set_status("Reset done.")
+
+    def start_scan(self):
         import pygetwindow
 
+        if not self.shell.begin_scan(self):
+            return
         windows = [w for w in pygetwindow.getWindowsWithTitle(ROBLOX_TITLE) if w.title == ROBLOX_TITLE]
         if not windows:
+            self.shell.end_scan(self, False)
             messagebox.showinfo(APP_TITLE, "Couldn't find the Roblox window. Open Bee Swarm Simulator with the amulet "
                                            "on screen, or use Paste screenshot.")
             return
@@ -374,7 +386,13 @@ class AdvisorPage(tk.Frame):
         image = ImageGrab.grab()
         self.winfo_toplevel().deiconify()
         self.winfo_toplevel().lift()
-        self.read_image(image)
+        go_on = True
+        if not self.shell.running_everything:
+            self.read_image(image)
+        elif self.read_image(image, only_named=True):
+            go_on = messagebox.askokcancel(APP_TITLE, "Your amulet is read. If the Keep / Replace screen is still open, choose "
+                                                      "one in the game first.\n\nThen press OK to scan everything else.")
+        self.shell.end_scan(self, go_on)
 
     def paste_screenshot(self):
         image = ImageGrab.grabclipboard()
@@ -388,7 +406,8 @@ class AdvisorPage(tk.Frame):
         self.update_idletasks()
         self.read_image(image.convert("RGB"))
 
-    def read_image(self, image):
+    def read_image(self, image, only_named=False):
+        """True if it found an amulet. only_named skips a screen that never says Amulet, as other text can look like stats."""
         try:
             SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
             image.save(SCREENSHOT_DIR / amulets.LAST_READ_NAME)
@@ -399,7 +418,9 @@ class AdvisorPage(tk.Frame):
         except Exception as problem:
             messagebox.showwarning(APP_TITLE, f"Couldn't read the amulet: {problem}")
             self.set_status("Couldn't read the amulet.")
-            return
+            return False
+        if only_named and not any(amulet.kind for amulet in found):
+            return False
         self.tabs.select(1)
         if not found:
             self.last_read = []
@@ -407,10 +428,11 @@ class AdvisorPage(tk.Frame):
             self.show_verdict("No amulet stats found")
             self.reasons.configure(text="Make sure the amulet's stats are on screen and not covered, then try again.")
             self.set_status("No amulet stats found.")
-            return
+            return False
         self.last_read = found[-2:]
         self.show_amulets()
         self.set_status(f"Read {len(self.last_read)} amulet{'s' if len(self.last_read) > 1 else ''}.")
+        return True
 
     def save_amulet(self, amulet):
         kind = amulet.kind or "Amulet"
@@ -568,11 +590,6 @@ class AdvisorPage(tk.Frame):
         sources = load_sources()
         honey_history.note_hive(sources["hive"])
         return sources
-
-    def reload(self):
-        self.sources = self.load()
-        self.refresh()
-        self.set_status("Refreshed. " + self.status.cget("text"))
 
     def on_show(self):
         # The other pages may have scanned or tracked something since this page last looked

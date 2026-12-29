@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 import time
 import tkinter as tk
@@ -8,9 +9,10 @@ from PIL import Image, ImageGrab, ImageTk
 
 import app_theme as theme
 import read_debug
-from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT, match_title_bar
 from beesmas_icon import make_icon
+from beesmas_time import SOURCES, describe, hours_for, per_hour
 from beesmas_shop import costs_in, grab_game, read_shop, tidy_title
 from bss_data import DATA_DIR, DISPLAY_NAMES, game_list_key
 from bss_tables import fmt_amount
@@ -30,7 +32,10 @@ HEADER_ONE_ROW_WIDTH = 980
 TICK_COLUMN = "#1"
 TICKED, UNTICKED = "☑", "☐"
 MARK_COLOURS = {"name": "cyan", "cost": "lime", "other": "gray"}
-WATCH_TEXT, STOP_TEXT = "▶  Watch shop", "■  Stop watching"
+WATCH_TEXT, STOP_TEXT = "⟳  Scan Shop", "■  Stop"
+QUIET_SECONDS = 300
+INVENTORY_PATH = DATA_DIR / "bss_inventory.json"
+CURRENCIES = ("Snowflake", "Gingerbread Bear")
 
 
 def load_shop():
@@ -48,6 +53,11 @@ def cost_summary(costs):
 
 def sorted_costs(costs):
     return sorted(costs.items(), key=lambda part: (game_list_key(part[0]), part[0]))
+
+
+def typed_number(var):
+    text = var.get().replace(",", "").strip()
+    return float(text) if re.fullmatch(r"\d+(\.\d+)?", text) else 0
 
 
 class EditItem(tk.Toplevel):
@@ -115,6 +125,14 @@ class BeesmasPage(tk.Frame):
         self.shell = shell
         self.shop_sorter, self.total_sorter = Sorter(), Sorter()
         self.items, self.gathered = load_shop()
+        self.settings = theme.Section("beesmas")
+        saved = self.settings.load()
+        self.unlocked = {name for name in saved.get("unlocked", []) if name in SOURCES}
+        self.snowbear = tk.StringVar(value=saved.get("snowbear", "1"))
+        self.extra = {name: tk.StringVar(value=saved.get(name, "0")) for name in CURRENCIES}
+        for key, var in {"snowbear": self.snowbear, **self.extra}.items():
+            var.trace_add("write", lambda *_, k=key, v=var: self.estimate_changed(k, v))
+        self.stop_when_quiet = False
         self.watching = False
         self.reading = False
         self.last_look = 0
@@ -125,7 +143,7 @@ class BeesmasPage(tk.Frame):
         self.shots = 0
         self.debug_folder = None
         self.seeing_text = ""
-        self.status_text = "Stand at the Beesmas shop, press Watch shop, then flip through the items in the game."
+        self.status_text = "Stand at the Beesmas shop, press Scan Shop, then flip through the items in the game."
         self.build()
         self.refresh()
         self.resize_pending = watch_size(self, self.relayout)
@@ -212,13 +230,8 @@ class BeesmasPage(tk.Frame):
         self.subtitle = ttk.Label(titles, text="Read the Beesmas shop, pick what you want, and see what it all costs",
                                   style="Subtitle.TLabel")
         self.header_actions = ttk.Frame(header, style="App.TFrame")
-        ttk.Button(self.header_actions, text="Clear list", style="Ghost.TButton", command=self.clear_list).pack(side="left")
-        ttk.Button(self.header_actions, text="Add 2026 catalog", style="Ghost.TButton", command=self.add_catalog).pack(side="left")
-        ttk.Button(self.header_actions, text="Add by hand", style="Ghost.TButton", command=self.add_by_hand).pack(side="left")
-        ttk.Button(self.header_actions, text="Paste screenshot", style="Ghost.TButton", command=self.paste).pack(side="left")
-        self.watch_button = ttk.Button(self.header_actions, text=STOP_TEXT if self.watching else WATCH_TEXT,
-                                       style="Accent.TButton", command=self.toggle_watch)
-        self.watch_button.pack(side="left")
+        self.watch_button = scan_buttons(self.header_actions, STOP_TEXT if self.watching else WATCH_TEXT, self.toggle_watch,
+                                         self.clear_list)
         self.wrap_header = wrap_row(self.header_actions, self.header_actions.winfo_children(), "App.TFrame",
                                     limit=self.header_room)
         return header
@@ -247,6 +260,13 @@ class BeesmasPage(tk.Frame):
         ttk.Label(top, text="Shop items", style="CardTitle.TLabel").pack(side="left")
         self.shop_count = ttk.Label(top, text="0", style="Badge.TLabel")
         self.shop_count.pack(side="right")
+        tools = ttk.Frame(card, style="Card.TFrame")
+        tools.pack(fill="x", pady=(10, 0))
+        self.all_button = ttk.Button(tools, style="Small.TButton", command=self.pick_all)
+        wrap_row(tools, [self.all_button,
+                         ttk.Button(tools, text="Add 2026 catalog", style="Small.TButton", command=self.add_catalog),
+                         ttk.Button(tools, text="Add by hand", style="Small.TButton", command=self.add_by_hand),
+                         ttk.Button(tools, text="Paste screenshot", style="Small.TButton", command=self.paste)], "Card.TFrame")
         self.seeing = ttk.Label(card, text="", style="Hint.TLabel", justify="left")
         auto_wrap(self.seeing)
         hint = ttk.Label(card, style="Hint.TLabel", justify="left",
@@ -259,7 +279,7 @@ class BeesmasPage(tk.Frame):
         self.shop.bind("<space>", lambda e: self.toggle_picked(self.shop.selection()))
         self.shop.bind("<Delete>", lambda e: self.remove(self.shop.selection()))
         self.show_seeing(self.seeing_text if self.watching else "")
-        self.shop_empty = ttk.Label(card, text="Nothing read yet.\nPress Watch shop and flip through the shop's items.",
+        self.shop_empty = ttk.Label(card, text="Nothing read yet.\nPress Scan Shop and flip through the shop's items.",
                                     style="Hint.TLabel", justify="center", background=theme.CARD)
         return card
 
@@ -270,6 +290,7 @@ class BeesmasPage(tk.Frame):
         ttk.Label(top, text="Total needed", style="CardTitle.TLabel").pack(side="left")
         self.picked_count = ttk.Label(top, text="0 picked", style="Badge.TLabel")
         self.picked_count.pack(side="right")
+        self.build_time(card).pack(side="bottom", fill="x", pady=(12, 0))
         hint = ttk.Label(card, text="Everything your ticked items cost, added up. Tick each one off as you get it.",
                          style="Hint.TLabel", justify="left")
         hint.pack(side="bottom", fill="x", pady=(8, 0))
@@ -280,6 +301,33 @@ class BeesmasPage(tk.Frame):
         self.totals_empty = ttk.Label(card, text="Tick items in the shop list\nto add up what they cost.",
                                       style="Hint.TLabel", justify="center", background=theme.CARD)
         return card
+
+    def build_time(self, parent):
+        frame = ttk.Frame(parent, style="Card.TFrame")
+        ttk.Label(frame, text="How long it will take", style="CardTitle.TLabel").pack(anchor="w")
+        self.time_total = ttk.Label(frame, style="Badge.TLabel", justify="left")
+        self.time_total.pack(fill="x", pady=(8, 4))
+        auto_wrap(self.time_total, margin=16)
+        self.time_detail = ttk.Label(frame, style="Hint.TLabel", justify="left")
+        self.time_detail.pack(fill="x")
+        auto_wrap(self.time_detail)
+        ttk.Label(frame, text="Tick what you've unlocked", style="Card.TLabel").pack(anchor="w", pady=(10, 4))
+        ticks = ttk.Frame(frame, style="Card.TFrame")
+        ticks.pack(fill="x")
+        self.source_buttons = {name: ttk.Button(ticks, style="Small.TButton", command=lambda n=name: self.toggle_source(n))
+                               for name in SOURCES}
+        wrap_row(ticks, list(self.source_buttons.values()), "Card.TFrame")
+        self.name_sources()
+        boxes = ttk.Frame(frame, style="Card.TFrame")
+        boxes.pack(fill="x", pady=(10, 0))
+        boxes.columnconfigure(0, weight=1)
+        for row, (text, var) in enumerate((("Your Snowbear's level", self.snowbear),
+                                           ("Snowflakes an hour from elsewhere", self.extra["Snowflake"]),
+                                           ("Gingerbread Bears an hour from elsewhere", self.extra["Gingerbread Bear"]))):
+            ttk.Label(boxes, text=text, style="Card.TLabel").grid(row=row, column=0, sticky="w")
+            ttk.Entry(boxes, textvariable=var, width=7, style="Search.TEntry", font=FONT, justify="right").grid(
+                row=row, column=1, sticky="e", pady=2)
+        return frame
 
     def rebuild(self):
         for child in self.winfo_children():
@@ -304,6 +352,46 @@ class BeesmasPage(tk.Frame):
                     totals[resource] = totals.get(resource, 0) + amount
         return totals
 
+    # ---------- time estimate ----------
+
+    def name_sources(self):
+        for name, button in self.source_buttons.items():
+            button.configure(text=f"{TICKED if name in self.unlocked else UNTICKED}  {name}")
+
+    def toggle_source(self, name):
+        self.unlocked ^= {name}
+        self.settings.save("unlocked", sorted(self.unlocked))
+        self.name_sources()
+        self.show_time()
+
+    def estimate_changed(self, key, var):
+        self.settings.save(key, var.get())
+        self.show_time()
+
+    def on_show(self):
+        self.show_time()   # the inventory may have been scanned since
+
+    def show_time(self):
+        """Everything gathers at once, so the slowest resource decides the total."""
+        have = json.loads(INVENTORY_PATH.read_text(encoding="utf-8")) if INVENTORY_PATH.exists() else {}
+        needed = {name: amount for name, amount in self.totals_needed().items() if name not in self.gathered}
+        level = typed_number(self.snowbear)
+        hours = hours_for(needed, have, per_hour(self.unlocked, level, {name: typed_number(var) for name, var in self.extra.items()}))
+        known = {name: time for name, time in hours.items() if time is not None}
+        if not hours:
+            total = "You have everything your ticked items cost." if self.totals_needed() else "Tick items in the shop list first."
+        elif len(known) < len(hours):
+            total = "Can't tell yet: nothing below gives " + " or ".join(shown(name) for name in hours if name not in known) + "."
+        else:
+            total = f"About {describe(max(known.values()))} of playing"
+        self.time_total.configure(text=total)
+        lines = [f"{shown(name)}: {fmt_amount(name, needed[name] - (have.get(name) or 0))} still to get"
+                 + (f", about {describe(known[name])}" if name in known else "") for name in hours]
+        if lines:
+            lines.append("Counts what your last inventory scan found, and using each thing you tick whenever it's ready. "
+                         "Mobs, fields, quests and presents aren't counted unless you type them in.")
+        self.time_detail.configure(text="\n".join(lines))
+
     def refresh(self):
         picked = [iid for iid in self.shop.selection()]
         self.shop.delete(*self.shop.get_children())
@@ -317,6 +405,8 @@ class BeesmasPage(tk.Frame):
             self.shop.selection_set(kept)
             self.shop.focus(kept[0])
         self.shop_count.configure(text=str(len(self.items)))
+        self.all_button.configure(text=f"{TICKED if self.all_picked() else UNTICKED}  Select all")
+        self.show_time()
         if self.items:
             self.shop_empty.place_forget()
         else:
@@ -366,6 +456,16 @@ class BeesmasPage(tk.Frame):
         self.save()
         self.refresh()
         return "break"
+
+    def all_picked(self):
+        return bool(self.items) and all(info.get("picked") for info in self.items.values())
+
+    def pick_all(self):
+        pick = not self.all_picked()
+        for info in self.items.values():
+            info["picked"] = pick
+        self.save()
+        self.refresh()
 
     def toggle_gathered(self, resources):
         self.gathered ^= set(resources)
@@ -441,23 +541,37 @@ class BeesmasPage(tk.Frame):
             self.watching = False
             self.watch_button.configure(text=WATCH_TEXT)
             self.show_seeing("")
-            self.set_status(f"Stopped watching. {len(self.items)} items in the list.")
+            self.set_status(f"Stopped scanning the shop. {len(self.items)} items in the list.")
             return
         if grab_game()[0] is None:
             messagebox.showinfo(APP_TITLE, "Couldn't see the Roblox window. Open Bee Swarm Simulator and keep it on screen.")
             return
+        self.start_watching()
+
+    def watch_until_quiet(self):
+        """Scan everything ends here. It stops by itself if no shop item shows up for a while."""
+        if not self.watching:
+            self.start_watching()
+            self.stop_when_quiet = True
+            self.set_status("Everything else is scanned. Now go to the Beesmas shop and flip through its items. This stops by "
+                            f"itself after {QUIET_SECONDS // 60} minutes without one.")
+
+    def start_watching(self):
         self.watching = True
+        self.stop_when_quiet = False
         self.pending = None
         self.nothing_since = time.time()
         self.saved_nothing = False
         self.shots = 0
         self.debug_folder = read_debug.folder("beesmas")
         self.watch_button.configure(text=STOP_TEXT)
-        self.set_status("Watching the shop. Flip through its items in the game; each one is added once it's read. "
+        self.set_status("Scanning the shop. Flip through its items in the game; each one is added once it's read. "
                         "Nothing touches your mouse or keyboard.")
 
     def tick(self):
         now = time.time()
+        if self.watching and self.stop_when_quiet and now - self.nothing_since >= QUIET_SECONDS:
+            self.toggle_watch()
         if (self.watching and not self.reading and self.shell.scanning is None
                 and now - self.last_look >= WATCH_SECONDS):
             self.last_look = now
@@ -516,7 +630,7 @@ class BeesmasPage(tk.Frame):
             message = f"Updated {name}."
         self.save()
         self.refresh()
-        self.set_status(f"{message} {len(self.items)} items so far. Keep flipping, or press Stop watching when done.")
+        self.set_status(f"{message} {len(self.items)} items so far. Keep flipping, or press Stop when done.")
         return True
 
     def save_photo(self, stem, shot, read):

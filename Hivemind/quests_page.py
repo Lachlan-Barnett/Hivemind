@@ -2,11 +2,11 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from PIL import Image, ImageGrab, ImageTk
+from PIL import ImageTk
 
 import app_theme as theme
 import honey_tracker as tracker
-from app_layout import ScrollArea, auto_wrap, clear_grid, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, auto_wrap, clear_grid, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD
 from quest_plan import ALL, BEESMAS, MAIN, kind_of, make_plan, quests_from
 from quests_icon import make_icon
@@ -34,7 +34,7 @@ class QuestsPage(tk.Frame):
         self.quests = None
         self.result = None
         self.photos_ready = False
-        self.status_text = "Press Read quests to read your quest log from the game."
+        self.status_text = "Press Scan Quests to read your quest log from the game."
         self.banner = ScanBanner(self)
         self.build()
         self.resize_pending = watch_size(self, self.relayout)
@@ -114,9 +114,7 @@ class QuestsPage(tk.Frame):
         self.subtitle = ttk.Label(titles, text="Reads your quest log and plans the quickest order to finish it",
                                   style="Subtitle.TLabel")
         self.header_actions = ttk.Frame(header, style="App.TFrame")
-        ttk.Button(self.header_actions, text="Paste screenshot", style="Ghost.TButton", command=self.paste).pack(side="left")
-        ttk.Button(self.header_actions, text="⟳  Read quests", style="Accent.TButton",
-                   command=self.start_scan).pack(side="left", padx=(10, 0))
+        scan_buttons(self.header_actions, "⟳  Scan Quests", self.start_scan, self.reset)
         self.wrap_header = wrap_row(self.header_actions, self.header_actions.winfo_children(), "App.TFrame",
                                     limit=self.header_room)
         return header
@@ -222,7 +220,7 @@ class QuestsPage(tk.Frame):
         self.plan.configure(state="normal")
         self.plan.delete("1.0", "end")
         if self.quests is None:
-            self.plan.insert("end", "Read your quests and the order to do them in shows here.", "detail")
+            self.plan.insert("end", "Scan your quests and the order to do them in shows here.", "detail")
         elif not quests:
             self.plan.insert("end", "No quests in this group.", "detail")
         for number, step in enumerate(make_plan(quests), 1):
@@ -255,31 +253,18 @@ class QuestsPage(tk.Frame):
 
     # ---------- reading ----------
 
-    def paste(self):
-        image = ImageGrab.grabclipboard()
-        if isinstance(image, list):
-            image = next((Image.open(path) for path in image
-                          if str(path).lower().endswith((".png", ".jpg", ".jpeg", ".bmp"))), None)
-        if not isinstance(image, Image.Image):
-            messagebox.showinfo(APP_TITLE, "There's no screenshot on the clipboard. Take one with Win+Shift+S first.")
-            return
-        import quest_scan
-
-        self.set_status("Reading your quests...")
-        self.update_idletasks()
-        try:
-            log = quest_scan.read_photos([image.convert("RGB")], "pasted", from_game=False)
-        except Exception as problem:
-            self.set_status("Couldn't read the quests.")
-            messagebox.showwarning(APP_TITLE, f"Couldn't read the quests: {problem}")
-            return
-        self.take_log(log)
+    def reset(self):
+        """Clears the quests on show. Quests moved between groups stay moved."""
+        self.quests = None
+        self.refresh()
+        self.set_status("Cleared. Press Scan Quests to read your quest log again.")
 
     def start_scan(self):
-        if tracker.roblox_window() is None:
-            messagebox.showinfo(APP_TITLE, "Couldn't find the Roblox window. Open Bee Swarm Simulator first.")
-            return
         if not self.shell.begin_scan(self):
+            return
+        if tracker.roblox_window() is None:
+            self.shell.end_scan(self, False)
+            messagebox.showinfo(APP_TITLE, "Couldn't find the Roblox window. Open Bee Swarm Simulator first.")
             return
         self.set_status("Reading your quests — hands off the mouse and keyboard. Press Esc to stop.")
         self.banner.show()

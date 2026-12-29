@@ -357,7 +357,7 @@ def hover_all(row, origin, hover, check_stop, cursor_at=None):
             x, y = cursor_at()
             if abs(x - centre[0]) > CURSOR_SLACK or abs(y - centre[1]) > CURSOR_SLACK:
                 raise MouseLocked("The game is holding the mouse in the middle of the screen, so it can't hover the "
-                                  "buffs. Turn off Shift Lock (or zoom out of first person), then press Read buffs "
+                                  "buffs. Turn off Shift Lock (or zoom out of first person), then press Scan Buffs "
                                   "again.")
         # One photo from the tile's top-left corner down past the box, so the tile and its box are from the same moment
         corner = (origin[0] + left, origin[1] + round(top))

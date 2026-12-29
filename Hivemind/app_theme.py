@@ -98,6 +98,7 @@ def apply_light_theme(root, style):
     style.configure("Chip.TButton", font=FONT_SMALL)
     style.configure("Treeview", rowheight=26, font=FONT)
     style.configure("Treeview.Heading", font=FONT_BOLD)
+    style.map("Chosen.Treeview", background=[("selected", PURPLE)], foreground=[("selected", CARD)])
     return style
 
 
@@ -148,6 +149,7 @@ def apply_theme(root):
     style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=28,
                     borderwidth=0, font=FONT)
     style.map("Treeview", background=[("selected", HONEY)], foreground=[("selected", INK)])
+    style.map("Chosen.Treeview", background=[("selected", PURPLE)], foreground=[("selected", INK)])
     style.configure("Treeview.Heading", background=CARD_ALT, foreground=MUTED, font=FONT_BOLD, borderwidth=0,
                     relief="flat", padding=(8, 6))
     style.map("Treeview.Heading", background=[("active", BORDER)])

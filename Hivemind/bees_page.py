@@ -14,7 +14,7 @@ from bee_extras import known_beequip
 from bees_icon import make_icon
 from scan_banner import ScanBanner
 from scan_log import LOG
-from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD, FONT_MONO, FONT_SMALL, match_title_bar
 from bee_data import (
     BEES, DATA_DIR, HIVE_PATH, MAX_LEVEL, TREAT_NAMES, TREATS_OWNED_PATH, bond_for, bond_to_level, expected_denominator, favourite,
@@ -234,10 +234,7 @@ class BeesPage(tk.Frame):
         self.subtitle = ttk.Label(titles, text="Bee levels, bond and the treats to level them up — read straight from your hive",
                                   style="Subtitle.TLabel")
         self.header_actions = ttk.Frame(header, style="App.TFrame")
-        ttk.Button(self.header_actions, text="Reset", style="Ghost.TButton", command=self.reset).pack(side="left", padx=(0, 10))
-        self.scan_button = ttk.Button(self.header_actions, text="⟳  Scan Hive", style="Accent.TButton", command=self.start_scan,
-                                      state="disabled" if self.scanning else "normal")
-        self.scan_button.pack(side="left")
+        self.scan_button = scan_buttons(self.header_actions, "⟳  Scan Hive", self.start_scan, self.reset, self.scanning)
         self.wrap_header = wrap_row(self.header_actions, self.header_actions.winfo_children(), "App.TFrame",
                                     limit=self.header_room)
         return header
@@ -751,6 +748,7 @@ class BeesPage(tk.Frame):
         self.selected = None
         self.refresh()
         self.tabs.select(self.bees_tab["frame"])
+        self.shell.pages["advisor"].on_show()
         self.set_status(f"Scan finished — read {len(hive['bees'])} bees.")
         self.shell.end_scan(self, True)
 

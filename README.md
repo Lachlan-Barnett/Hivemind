@@ -11,7 +11,7 @@ An all-in-one Windows app for the Roblox game Bee Swarm Simulator. A sidebar swi
 | Advisor | Advice on improving your hive from your scans and honey runs |
 | Farming | Honey per hour and buffs |
 | Quests | Reads your quest log and plans the quickest order to do all, main or Beesmas quests in |
-| Beesmas | Reads the Beesmas shop and adds up what the items you pick cost |
+| Beesmas | Reads the Beesmas shop, adds up what the items you pick cost and roughly how long that takes to gather |
 
 Ctrl+1 to Ctrl+6 switch pages. All pages share one `data` folder, so each sees the others' results straight away.
 

@@ -11,7 +11,7 @@ from PIL import Image, ImageTk
 
 import app_theme as theme
 import crafting_reset as reset
-from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD, FONT_MONO, match_title_bar
 from crafting_icon import make_icon
 from scan_banner import ScanBanner
@@ -215,10 +215,7 @@ class CraftingPage(tk.Frame):
         self.subtitle = ttk.Label(titles, text="Bee Swarm Simulator crafting planner & inventory scanner",
                                   style="Subtitle.TLabel")
         self.header_actions = ttk.Frame(header, style="App.TFrame")
-        ttk.Button(self.header_actions, text="Reset", style="Ghost.TButton", command=self.reset).pack(side="left", padx=(0, 10))
-        self.scan_button = ttk.Button(self.header_actions, text="⟳  Scan Inventory", style="Accent.TButton",
-                                      command=self.start_scan, state="disabled" if self.scanning else "normal")
-        self.scan_button.pack(side="left")
+        self.scan_button = scan_buttons(self.header_actions, "⟳  Scan Inventory", self.start_scan, self.reset, self.scanning)
         self.wrap_header = wrap_row(self.header_actions, self.header_actions.winfo_children(), "App.TFrame",
                                     limit=self.header_room)
         return header
@@ -275,6 +272,7 @@ class CraftingPage(tk.Frame):
             self.items.column(column, width=width, minwidth=width, stretch=False)
         self.items.tag_configure("bought", foreground=theme.GREEN)
         self.items.tag_configure("chosen", foreground=theme.PURPLE, background=theme.PURPLE_CELL)
+        self.items.bind("<<TreeviewSelect>>", lambda e: self.colour_cursor())
         self.items.bind("<Button-1>", self.click_item)
         self.items.bind("<Double-1>", self.double_click_item)
         self.items.bind("<Return>", lambda e: self.toggle_chosen())
@@ -511,6 +509,11 @@ class CraftingPage(tk.Frame):
             self.items.selection_set(kept)
             self.items.focus(kept[0])
             self.items.yview_moveto(top)
+
+    def colour_cursor(self):
+        """Purple on a chosen item, yellow on the rest. A tag can't recolour a selected row, so the whole list switches."""
+        chosen = set(self.items.selection()) & set(self.selection)
+        self.items.configure(style="Chosen.Treeview" if chosen else "Treeview")
 
     def needed(self):
         """The chosen items still to get: ones ticked as Owned are already paid for."""

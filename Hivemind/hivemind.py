@@ -1,5 +1,6 @@
 import sys
 import tkinter as tk
+from datetime import date
 from tkinter import messagebox, ttk
 
 from PIL import ImageTk
@@ -43,7 +44,13 @@ PAGES = [
     ("quests", "Quests", "Best order to do them", QuestsPage, quests_icon),
     ("beesmas", "Beesmas", "Shop shopping list", BeesmasPage, beesmas_icon),
 ]
-EVERYTHING = ["crafting", "bees"]
+EVERYTHING = ["advisor", "crafting", "quests", "bees"]   # amulets first: the other scans open menus over an amulet screen
+EVERYTHING_NOTE = "Scans your inventory, your quests, your bees, your amulets, and beesmas shop if it is beesmas"
+BEESMAS_START, BEESMAS_LAST_MONTH = (12, 17), 3   # the earliest day it has begun, and it has ended by late March
+
+
+def is_beesmas(day):
+    return (day.month, day.day) >= BEESMAS_START or day.month <= BEESMAS_LAST_MONTH
 
 
 class NavItem(tk.Frame):
@@ -157,7 +164,7 @@ class Hivemind(tk.Tk):
         self.everything = ttk.Button(self.footer, text="⟳  Scan everything", style="Accent.TButton",
                                      command=self.scan_everything)
         self.everything.pack(fill="x")
-        self.everything_note = tk.Label(self.footer, text="Your inventory, then your hive, then fresh advice",
+        self.everything_note = tk.Label(self.footer, text=EVERYTHING_NOTE,
                                         font=FONT_SMALL, background=theme.CARD, foreground=theme.MUTED, justify="left",
                                         anchor="w", wraplength=SIDEBAR_WIDE - 30)
         self.everything_note.pack(fill="x", pady=(6, 14))
@@ -210,7 +217,7 @@ class Hivemind(tk.Tk):
             elif key == "farming" and page.is_tracking():
                 item.set_badge("●  Tracking honey", theme.GREEN)
             elif key == "beesmas" and page.is_watching():
-                item.set_badge("●  Watching the shop", theme.GREEN)
+                item.set_badge("●  Scanning the shop", theme.GREEN)
             else:
                 item.set_badge(None)
         self.badge_id = self.after(BADGE_MS, self.update_badges)
@@ -269,7 +276,11 @@ class Hivemind(tk.Tk):
             self.start_next()
         if self.running_everything and not self.chain and self.scanning is None and not self.reading:
             self.running_everything = False
-            self.show("advisor")
+            if is_beesmas(date.today()):
+                self.show("beesmas")
+                self.pages["beesmas"].watch_until_quiet()
+            else:
+                self.show("advisor")
         self.update_badges_now()
 
     def start_next(self):

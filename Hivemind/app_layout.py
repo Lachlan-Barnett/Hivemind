@@ -15,6 +15,7 @@ FIT_CHECK_MS = 700
 NUMBER = re.compile(r"[+x-]?(\d[\d,]*(?:\.\d+)?)(?:\s?([KMBTQ])\b)?")
 SLOT = re.compile(r"(\d+)-(\d+)")
 UNITS = {None: 1, "K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12, "Q": 1e15}
+SCAN_BUTTON_WIDTH = 17
 RANKS = {"None": 0, "Little": 1, "Low": 1, "Some": 2, "Medium": 2, "High": 3, "Key": 4}
 UNKNOWN = ("", "—", "?")
 GEOMETRY = re.compile(r"(\d+)x(\d+)\+?(-?\d+)\+?(-?\d+)")
@@ -104,6 +105,15 @@ def remember_window(window, load_settings, save_setting):
         pending["id"] = window.after(SAVE_DELAY_MS, store)
 
     window.bind("<Configure>", later, add="+")
+
+
+def scan_buttons(parent, text, scan, reset, busy=False):
+    """The top-right pair every page has: a small Reset, then its scan button. Returns the scan button."""
+    ttk.Button(parent, text="Reset", style="Small.TButton", command=reset).pack(side="left")
+    button = ttk.Button(parent, text=text, style="Accent.TButton", width=SCAN_BUTTON_WIDTH, command=scan,
+                        state="disabled" if busy else "normal")
+    button.pack(side="left")
+    return button
 
 
 def wrap_row(frame, widgets, style, gap=WRAP_GAP, limit=None):

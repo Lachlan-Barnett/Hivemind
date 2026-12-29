@@ -137,7 +137,7 @@ def read_buffs(shot, icons=None):
         tile = shot.crop((left, round(top), right, round(top + size)))
         name = match(tile.crop((0, 0, tile.width, round(tile.height * (1 - LABEL_SHARE)))), icons)
         if name is None:
-            # A buff it hasn't learned yet (Read buffs on the Buffs tab teaches them), or the game past the row's end
+            # A buff it hasn't learned yet (Scan Buffs on the Farming page teaches them), or the game past the row's end
             unknown = unknown or tile
             continue
         if name == NOT_A_BUFF:

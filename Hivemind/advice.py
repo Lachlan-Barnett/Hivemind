@@ -343,7 +343,7 @@ def items_to_use(inventory):
     if inventory is None:
         return [Advice("Low", "Scan your inventory on the Crafting page",
                        "The advisor hasn't found an inventory scan, so it can't see your jellies, eggs or treats. "
-                       "Scan your inventory there and press Refresh here.", [], [])]
+                       "Scan your inventory there, then come back here.", [], [])]
     lines = [f"{name} x{inventory[name]:,}" for name in KEY_ITEMS if inventory.get(name)]
     lines += [f"{name} x{count:,}" for name, count in sorted(inventory.items())
               if name.endswith(ITEM_ENDINGS) and count]

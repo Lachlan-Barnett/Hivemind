@@ -11,7 +11,7 @@ import buff_hover
 import buffs
 import honey_tracker as tracker
 from farming_icon import make_icon
-from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT
 from bss_honey import learn_honey_digits, locate_honey_number
 from scan_banner import ScanBanner
@@ -147,6 +147,7 @@ class FarmingPage(tk.Frame):
         self.subtitle = ttk.Label(titles, text="How much honey you make, read from the game while you play",
                                   style="Subtitle.TLabel")
         self.header_actions = ttk.Frame(header, style="App.TFrame")
+        self.buff_button = scan_buttons(self.header_actions, "⟳  Scan Buffs", self.start_buff_read, self.reset, self.buff_reading)
         self.wrap_header = wrap_row(self.header_actions, self.header_actions.winfo_children(), "App.TFrame",
                                     limit=self.header_room)
         return header
@@ -232,19 +233,14 @@ class FarmingPage(tk.Frame):
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(3, weight=1)
         intro = ttk.Label(frame, style="Hint.TLabel", justify="left",
-                          text="Read buffs hovers the mouse over each buff in the top left of the game and reads the box "
+                          text="Scan Buffs hovers the mouse over each buff in the top left of the game and reads the box "
                                "the game shows: its name, what it does and how long it has left. It takes a few "
                                "seconds; keep your hands off the mouse (Esc stops it). It also learns each buff's "
                                "picture, so honey runs can tell which buffs were up without moving the mouse.")
         intro.grid(row=0, column=0, sticky="ew")
         auto_wrap(intro)
-        buttons = ttk.Frame(frame, style="Card.TFrame")
-        buttons.grid(row=1, column=0, sticky="ew", pady=10)
-        self.buff_button = ttk.Button(buttons, text="Read buffs", style="Accent.TButton", command=self.start_buff_read,
-                                      state="disabled" if self.buff_reading else "normal")
-        self.buff_button.pack(side="left")
         self.buff_text = ttk.Label(frame, text="", style="Hint.TLabel", justify="left")
-        self.buff_text.grid(row=2, column=0, sticky="ew", pady=(0, 6))
+        self.buff_text.grid(row=2, column=0, sticky="ew", pady=(10, 6))
         auto_wrap(self.buff_text)
         holder = ttk.Frame(frame, style="Card.TFrame")
         holder.grid(row=3, column=0, sticky="nsew")
@@ -268,7 +264,7 @@ class FarmingPage(tk.Frame):
             child.destroy()
         self.buff_timers, self.buff_photos = [], []
         if not self.buff_list:
-            self.buff_text.configure(text="No buffs read yet. Open Bee Swarm Simulator and press Read buffs.")
+            self.buff_text.configure(text="No buffs read yet. Open Bee Swarm Simulator and press Scan Buffs.")
             return
         self.buff_rows.columnconfigure(1, weight=1)
         for row, buff in enumerate(self.buff_list):
@@ -303,6 +299,12 @@ class FarmingPage(tk.Frame):
             label.configure(text=f"{buff_hover.format_time(left)} left" if left > 0 else "ended",
                             foreground=theme.TEXT if left > 60 else theme.ORANGE if left > 0 else theme.MUTED)
 
+    def reset(self):
+        """Clears the buffs on show. Honey runs and learned buff pictures are kept."""
+        self.buff_list = []
+        self.show_buffs()
+        self.set_status("Cleared the buffs. Your past honey runs are kept.")
+
     def start_buff_read(self):
         window = tracker.roblox_window()
         if window is None:
@@ -310,6 +312,7 @@ class FarmingPage(tk.Frame):
             return
         if not self.shell.begin_scan(self):
             return
+        self.tabs.select(1)
         self.buff_reading = True
         self.buff_button.configure(state="disabled")
         self.set_status("Reading buffs — hands off the mouse. Press Esc to stop.")
@@ -465,7 +468,7 @@ class FarmingPage(tk.Frame):
             self.session.add_buffs(running)
             if not self.buff_list:
                 self.buff_text.configure(text=("Seen in the last honey reading: " + ", ".join(running)) if running
-                                         else "No buffs it knows yet. Press Read buffs to teach it yours.")
+                                         else "No buffs it knows yet. Press Scan Buffs to teach it yours.")
         if honey is None:
             self.set_status(f"Couldn't read your honey ({detail}). Keep the game on screen and not minimised.")
             if shot is not None and "?" in detail and locate_honey_number(shot) is not None:

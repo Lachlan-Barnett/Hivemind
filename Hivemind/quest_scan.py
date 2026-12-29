@@ -56,8 +56,8 @@ def open_quests(button):
         strip = capture_strip()
         if quest_panel.log_showing(strip) or read_goals(strip, everything=True):
             return strip
-    raise SystemExit("Couldn't open the quest log -- open it by hand (the ? button, top left) and press Read from game "
-                     "again, or use Paste screenshot.")
+    raise SystemExit("Couldn't open the quest log -- open it by hand (the ? button, top left) and press Scan Quests "
+                     "again.")
 
 
 def photos(first):
