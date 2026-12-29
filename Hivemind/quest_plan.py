@@ -10,8 +10,7 @@ from bss_tables import fmt_honey
 from quests import FIELDS, PROGRESS
 
 ALL, MAIN, BEESMAS = "All", "Main", "Beesmas"
-# Each quest giver's yearly Beesmas quest, from the wiki. Bee Bear's own quests change every year, so ones that don't
-# name him have to be moved to Beesmas by hand on the page.
+# Each quest giver's yearly Beesmas quest, from the wiki, for when the log's Beesmas colours couldn't be seen
 BEESMAS_WORDS = ("beesmas", "bee bear", "honey wreath", "stockings", "samovar", "snow machine", "honeyday candles",
                  "gingerbread house", "yard art on the lid", "snowbear", "galentine", "nymph hats", "goo years beacon",
                  "party cake", "naughty list")
@@ -23,7 +22,7 @@ QUICK = re.compile(r"\b(use|craft|feed|donate|buy|purchase|spend|give|hatch|shar
 # shortcut: goo is taken to come in 5 times slower than pollen; measure it if the order of goo fields looks wrong
 GOO_EFFORT = 5
 
-Quest = namedtuple("Quest", "title goals")
+Quest = namedtuple("Quest", "title goals beesmas", defaults=(False,))
 Step = namedtuple("Step", "title detail goals")   # goals: [(quest title, goal text)]
 
 
@@ -31,7 +30,7 @@ def quests_from(log):
     found = []
     for entry in log:
         if entry.kind == "title":
-            found.append(Quest(entry.text, []))
+            found.append(Quest(entry.text, [], entry.beesmas))
         else:
             if not found:
                 found.append(Quest("Other goals", []))
@@ -39,12 +38,12 @@ def quests_from(log):
     return found
 
 
-def kind_of(title, moved=None):
+def kind_of(quest, moved=None):
     """MAIN or BEESMAS. moved holds the player's own corrections, by lower-case title."""
-    lowered = title.lower().replace("’", "'")
+    lowered = quest.title.lower().replace("’", "'")
     if moved and lowered in moved:
         return moved[lowered]
-    return BEESMAS if any(words in lowered for words in BEESMAS_WORDS) else MAIN
+    return BEESMAS if quest.beesmas or any(words in lowered for words in BEESMAS_WORDS) else MAIN
 
 
 def remaining(goal):

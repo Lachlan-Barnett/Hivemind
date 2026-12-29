@@ -12,8 +12,8 @@ import read_debug
 from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT, match_title_bar
 from beesmas_icon import make_icon
-from beesmas_time import SOURCES, describe, hours_for, per_hour
-from beesmas_shop import costs_in, grab_game, read_shop, tidy_title
+from beesmas_time import SOURCES, describe, hours_for, in_days, per_hour
+from beesmas_shop import costs_in, grab_game, read_catalog, read_shop, tidy_title
 from bss_data import DATA_DIR, DISPLAY_NAMES, game_list_key
 from bss_tables import fmt_amount
 
@@ -137,13 +137,14 @@ class BeesmasPage(tk.Frame):
         self.reading = False
         self.last_look = 0
         self.read_result = None
-        self.pending = None
+        self.pending = {}
+        self.checked = set()
         self.nothing_since = None
         self.saved_nothing = False
         self.shots = 0
         self.debug_folder = None
         self.seeing_text = ""
-        self.status_text = "Stand at the Beesmas shop, press Scan Shop, then flip through the items in the game."
+        self.status_text = "Open the Beesmas shop in the game, press Scan Shop, then scroll slowly down through it."
         self.build()
         self.refresh()
         self.resize_pending = watch_size(self, self.relayout)
@@ -279,7 +280,7 @@ class BeesmasPage(tk.Frame):
         self.shop.bind("<space>", lambda e: self.toggle_picked(self.shop.selection()))
         self.shop.bind("<Delete>", lambda e: self.remove(self.shop.selection()))
         self.show_seeing(self.seeing_text if self.watching else "")
-        self.shop_empty = ttk.Label(card, text="Nothing read yet.\nPress Scan Shop and flip through the shop's items.",
+        self.shop_empty = ttk.Label(card, text="Nothing read yet.\nPress Scan Shop and scroll slowly down through the shop.",
                                     style="Hint.TLabel", justify="center", background=theme.CARD)
         return card
 
@@ -305,9 +306,13 @@ class BeesmasPage(tk.Frame):
     def build_time(self, parent):
         frame = ttk.Frame(parent, style="Card.TFrame")
         ttk.Label(frame, text="How long it will take", style="CardTitle.TLabel").pack(anchor="w")
-        self.time_total = ttk.Label(frame, style="Badge.TLabel", justify="left")
-        self.time_total.pack(fill="x", pady=(8, 4))
-        auto_wrap(self.time_total, margin=16)
+        self.time_total = ttk.Label(frame, style="StatValue.TLabel", foreground=theme.HONEY, justify="left")
+        self.time_total.pack(fill="x", pady=(4, 4))
+        auto_wrap(self.time_total)
+        self.time_rows = ttk.Frame(frame, style="Card.TFrame")
+        self.time_rows.pack(fill="x", pady=(0, 6))
+        for column in range(4):
+            self.time_rows.columnconfigure(column, weight=1, uniform="time" if column else "")
         self.time_detail = ttk.Label(frame, style="Hint.TLabel", justify="left")
         self.time_detail.pack(fill="x")
         auto_wrap(self.time_detail)
@@ -383,14 +388,21 @@ class BeesmasPage(tk.Frame):
         elif len(known) < len(hours):
             total = "Can't tell yet: nothing below gives " + " or ".join(shown(name) for name in hours if name not in known) + "."
         else:
-            total = f"About {describe(max(known.values()))} of playing"
-        self.time_total.configure(text=total)
-        lines = [f"{shown(name)}: {fmt_amount(name, needed[name] - (have.get(name) or 0))} still to get"
-                 + (f", about {describe(known[name])}" if name in known else "") for name in hours]
-        if lines:
-            lines.append("Counts what your last inventory scan found, and using each thing you tick whenever it's ready. "
-                         "Mobs, fields, quests and presents aren't counted unless you type them in.")
-        self.time_detail.configure(text="\n".join(lines))
+            slowest = max(known.values())
+            total = f"About {describe(slowest)}  ·  {in_days(slowest)}"
+        self.time_total.configure(text=total, font=theme.FONT_STAT if hours and len(known) == len(hours) else theme.FONT_BOLD)
+        for child in self.time_rows.winfo_children():
+            child.destroy()
+        rows = [("", "Still to get", "Hours", "Days")] + [
+            (shown(name), fmt_amount(name, needed[name] - (have.get(name) or 0)),
+             *((describe(known[name]), in_days(known[name])) if name in known else ("—", "—"))) for name in hours]
+        for row, cells in enumerate(rows if hours else []):
+            for column, text in enumerate(cells):
+                ttk.Label(self.time_rows, text=text, style="Card.TLabel" if row else "Hint.TLabel").grid(
+                    row=row, column=column, sticky="e" if column else "w", pady=1)
+        self.time_detail.configure(text="Days are 24 hours of playing non-stop. You gather everything at once, so the slowest one "
+                                        "sets the total. It takes off what your last inventory scan found. Mobs, fields, quests "
+                                        "and presents only count if you type them in below." if hours else "")
 
     def refresh(self):
         picked = [iid for iid in self.shop.selection()]
@@ -553,19 +565,20 @@ class BeesmasPage(tk.Frame):
         if not self.watching:
             self.start_watching()
             self.stop_when_quiet = True
-            self.set_status("Everything else is scanned. Now go to the Beesmas shop and flip through its items. This stops by "
+            self.set_status("Everything else is scanned. Now open the Beesmas shop and scroll slowly down through it. This stops by "
                             f"itself after {QUIET_SECONDS // 60} minutes without one.")
 
     def start_watching(self):
         self.watching = True
         self.stop_when_quiet = False
-        self.pending = None
+        self.pending = {}
+        self.checked = set()
         self.nothing_since = time.time()
         self.saved_nothing = False
         self.shots = 0
         self.debug_folder = read_debug.folder("beesmas")
         self.watch_button.configure(text=STOP_TEXT)
-        self.set_status("Scanning the shop. Flip through its items in the game; each one is added once it's read. "
+        self.set_status("Scanning the shop. Scroll slowly down through it in the game; each item is added once it's read. "
                         "Nothing touches your mouse or keyboard.")
 
     def tick(self):
@@ -585,31 +598,37 @@ class BeesmasPage(tk.Frame):
     def look(self):
         try:
             shot, problem = grab_game()
-            read = read_shop(shot) if shot is not None else None
+            reads = (read_catalog(shot) if shot is not None else None) or []
         except Exception as error:
-            shot, problem, read = None, f"{type(error).__name__}: {error}", None
-        self.read_result = (shot, problem, read)
+            shot, problem, reads = None, f"{type(error).__name__}: {error}", None
+        self.read_result = (shot, problem, reads)
         self.reading = False
 
-    def take_read(self, shot, problem, read):
+    def take_read(self, shot, problem, reads):
         if not self.watching:
             return
         if shot is None:
             self.show_seeing(f"Can't see the game: {problem}")
             return
-        if not read or not read["name"] or not read["costs"]:
-            self.show_seeing("Looking for a shop item…")
+        items = [read for read in reads if read["name"] and read["costs"]]
+        if not items:
+            self.show_seeing(self.checked_text("Looking for a shop item…"))
             if not self.saved_nothing and time.time() - self.nothing_since >= NOTHING_FOUND_SECONDS:
                 self.saved_nothing = True
-                self.save_photo("nothing_found", shot, read)
+                self.save_photo("nothing_found", shot, *reads)
             return
         self.nothing_since = time.time()
-        self.show_seeing(f"Seeing: {read['name']}  —  {cost_summary(read['costs'])}")
-        key = (read["name"], tuple(sorted(read["costs"].items())))
-        if self.add_read(read["name"], read["costs"], confirmed=key == self.pending):
-            self.save_photo(f"item_{self.shots + 1:02d}", shot, read)
+        changed = [self.add_read(read["name"], read["costs"], confirmed=self.pending.get(read["name"]) == read["costs"])
+                   for read in items]
+        self.pending.update({read["name"]: read["costs"] for read in items})
+        self.checked.update(read["name"] for read in items if read["name"] in self.items)
+        self.show_seeing(self.checked_text("\n".join(f"Seeing: {read['name']}  —  {cost_summary(read['costs'])}" for read in items)))
+        if any(changed):
+            self.save_photo(f"item_{self.shots + 1:02d}", shot, *items)
             self.shots += 1
-        self.pending = key
+
+    def checked_text(self, text):
+        return f"{text}\n{len(self.checked)} of the {len(self.items)} items in your list checked so far" if self.checked else text
 
     def add_read(self, name, costs, confirmed):
         """Adds or updates an item from one read. A new item, or a changed amount, needs the same read twice in a row,
@@ -630,13 +649,13 @@ class BeesmasPage(tk.Frame):
             message = f"Updated {name}."
         self.save()
         self.refresh()
-        self.set_status(f"{message} {len(self.items)} items so far. Keep flipping, or press Stop when done.")
+        self.set_status(f"{message} {len(self.items)} items so far. Keep scrolling, or press Stop when done.")
         return True
 
-    def save_photo(self, stem, shot, read):
+    def save_photo(self, stem, shot, *reads):
         if self.debug_folder is None:
             self.debug_folder = read_debug.folder("beesmas")
-        marks = [(box, MARK_COLOURS[kind], text) for box, kind, text in (read or {}).get("marks", [])]
+        marks = [(box, MARK_COLOURS[kind], text) for read in reads for box, kind, text in read["marks"]]
         try:
             read_debug.save_marked(self.debug_folder / f"{stem}.png", shot, marks)
         except OSError:
@@ -654,12 +673,19 @@ class BeesmasPage(tk.Frame):
         self.set_status("Reading the screenshot…")
         self.update_idletasks()
         try:
-            read = read_shop(image)
+            catalog = read_catalog(image)
+            read = read_shop(image) if catalog is None else None
         except Exception as error:
             messagebox.showwarning(APP_TITLE, f"Couldn't read the screenshot: {error}")
             return
         self.debug_folder = self.debug_folder or read_debug.folder("beesmas")
-        self.save_photo("pasted", image, read)
+        self.save_photo("pasted", image, *([read] if catalog is None else catalog))
+        if catalog is not None:
+            for item in catalog:
+                self.add_read(item["name"], item["costs"], confirmed=True)
+            self.set_status(f"Read {', '.join(item['name'] for item in catalog)}." if catalog else
+                            "No whole shop item in that screenshot. Get its name and its cost both in the picture.")
+            return
         if not read["costs"]:
             self.set_status("No shop item found in that screenshot (it's saved in screenshots/beesmas as pasted.png).")
             return

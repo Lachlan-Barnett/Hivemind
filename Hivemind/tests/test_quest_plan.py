@@ -4,7 +4,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from quest_plan import BEESMAS, MAIN, kind_of, make_plan, quests_from, remaining
+from PIL import Image, ImageDraw
+
+import quest_panel
+from quest_plan import BEESMAS, MAIN, Quest, kind_of, make_plan, quests_from, remaining
 from quests import Entry, colour_in, field_in
 
 
@@ -27,9 +30,23 @@ assert colour_in("Collect 9 Goo from Red Flowers.") == "Red" and colour_in("Coll
 assert remaining(goal("Collect 400,000,000 Pollen from the Pepper Patch. 61,569,858/400,000,000")) == 338430142
 assert remaining(goal("Collect 27,500 Honey Tokens")) == 27500 and remaining(goal("Find it")) is None
 
-assert kind_of("Black Bear's Honey Wreath") == kind_of("Polar Bear's Beesmas Feast") == BEESMAS
-assert kind_of("Honey Bee's Honey Hunt") == kind_of("Brown Bear: White-Pepp-Pinap") == MAIN
-assert kind_of("The Long Haul", {"the long haul": BEESMAS}) == BEESMAS
+assert kind_of(Quest("Black Bear's Honey Wreath", [])) == kind_of(Quest("Polar Bear's Beesmas Feast", [])) == BEESMAS
+assert kind_of(Quest("Honey Bee's Honey Hunt", [])) == kind_of(Quest("Brown Bear: White-Pepp-Pinap", [])) == MAIN
+assert kind_of(Quest("The Long Haul", []), {"the long haul": BEESMAS}) == BEESMAS
+assert kind_of(Quest("A New One", [], True)) == BEESMAS and kind_of(Quest("A New One", [], True), {"a new one": MAIN}) == MAIN
+
+# Main and Beesmas quests are found by the colours the game draws them in, and one cut off by the log's edge isn't whole.
+log = Image.new("RGB", (864, 1080), (30, 90, 40))
+draw = ImageDraw.Draw(log)
+for box, colour in (((0, 193, 305, 992), quest_panel.PANEL), ((0, 193, 305, 208), quest_panel.TITLE),
+                    ((9, 218, 296, 257), (244, 108, 85)), ((0, 300, 305, 329), quest_panel.FESTIVE_TITLE),
+                    ((45, 306, 260, 322), (225, 225, 225)), ((0, 330, 305, 600), quest_panel.FESTIVE_PANEL),
+                    ((9, 340, 296, 379), (127, 213, 123)), ((9, 390, 296, 429), (244, 108, 85)),
+                    ((0, 640, 305, 669), quest_panel.TITLE)):
+    draw.rectangle(box, fill=colour)
+found = [(p.kind, p.box[1], p.whole, p.done, p.festive) for p in quest_panel.find_pieces(log)]
+assert found == [("title", 193, False, False, False), ("goal", 218, True, False, False), ("title", 300, True, False, True),
+                 ("goal", 340, True, True, False), ("goal", 390, True, False, False), ("title", 640, True, False, False)], found
 
 # Every kind of step, in order. The smaller field goes first, and a finished quest is handed in.
 plan = steps(title("Big"), goal("Collect 900 Pollen from the Rose Field. 0/900"), goal("Use 10 Hard Waxes. 0/10"),

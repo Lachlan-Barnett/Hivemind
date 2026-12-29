@@ -265,14 +265,15 @@ class Hivemind(tk.Tk):
         self.update_badges_now()
 
     def end_scan(self, page, finished):
-        if self.scanning is page:
+        had_the_game = self.scanning is page   # if not, photos_taken has already started the next scan
+        if had_the_game:
             self.scanning = None
         if page in self.reading:
             self.reading.remove(page)
         if not finished:
             self.chain = []
             self.running_everything = False
-        elif self.chain and self.scanning is None:
+        elif self.chain and had_the_game:
             self.start_next()
         if self.running_everything and not self.chain and self.scanning is None and not self.reading:
             self.running_everything = False

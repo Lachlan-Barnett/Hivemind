@@ -39,7 +39,7 @@ WRAP_GAP = 0.9
 WRAP_INDENT_SLACK = 1.5
 
 Goal = namedtuple("Goal", "text field colour")
-Entry = namedtuple("Entry", "kind text done field colour")
+Entry = namedtuple("Entry", "kind text done field colour beesmas", defaults=(False,))
 MIN_TITLE_LETTERS = 4
 
 
@@ -124,9 +124,9 @@ def read_photo(image, from_game=True, patterns=None):
             # Colours this hasn't seen: told apart by its words, the way a plain screenshot is
             kind = "goal" if GOAL.search(text) else "title"
         if kind == "title":
-            entries.append(Entry("title", text, False, None, None))
+            entries.append(Entry("title", text, False, None, None, piece.festive))
         else:
-            entries.append(Entry("goal", text, piece.done or bool(DONE.search(text)), field_in(text), colour_in(text)))
+            entries.append(Entry("goal", text, piece.done or text.endswith("Complete!"), field_in(text), colour_in(text)))
         marks.append((piece.box, "done" if piece.done else piece.kind, text))
         if patterns is not None:
             patterns.append(quest_panel.text_pattern(image, piece.box))

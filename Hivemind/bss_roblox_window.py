@@ -18,6 +18,7 @@ ROBLOX_TITLE = "Roblox"
 PYAUTOGUI_PAUSE_SECONDS = 0.02
 pyautogui.PAUSE = PYAUTOGUI_PAUSE_SECONDS
 FOCUS_SETTLE_SECONDS = 1.0
+SWITCH_SECONDS = 0.5
 MENU_SETTLE_SECONDS = 1.0
 MOUSEEVENTF_MOVE = 0x0001
 NUDGE_PIXELS = 3
@@ -103,6 +104,18 @@ def find_roblox_window():
     if not windows:
         sys.exit("Couldn't find the Roblox window -- open Bee Swarm Simulator first.")
     return windows[0]
+
+
+def switch_to(window):
+    """Bring the game to the front as it is, without clicking in it."""
+    if window.isMinimized:
+        window.restore()
+    pyautogui.press("alt")
+    try:
+        window.activate()
+    except pygetwindow.PyGetWindowException:
+        pass
+    wait(SWITCH_SECONDS)
 
 
 def focus_roblox():

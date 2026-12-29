@@ -19,14 +19,14 @@ TOP_NOTCHES = 150
 # so the photos can be stitched, while taking fewer of them
 STEP_NOTCHES = 6
 SETTLE_SECONDS = 0.2
-MAX_SCREENS = 25
+# Only a stop for a log that never ends; the scan normally stops when scrolling no longer moves the log
+MAX_SCREENS = 100
 LIST_CENTRE_X = 170
 KIND_COLOURS = {"goal": "lime", "done": "yellow", "title": "cyan", "cut": "gray", "other": "orange", "wrap": "orange", "numbers": "gray",
                 "edge": "gray", "outside": "red"}
 # Only the log is compared to tell when scrolling has stopped: the game beside it never stops moving
 LOG_TOP_SHARE = 0.2
 LOG_BOTTOM_SHARE = 0.9
-LOG_WIDTH = 300
 PIXEL_CHANGE = 40
 SAME_SCREEN_SHARE = 0.002
 
@@ -40,7 +40,7 @@ def quest_button():
 def same_screen(a, b):
     """Whether the log hasn't scrolled. The log is see-through, so the game moving behind it shifts every pixel a
     little; scrolling moves the text, which changes some pixels a lot."""
-    log = (0, round(a.height * LOG_TOP_SHARE), round(LOG_WIDTH * a.height / REFERENCE_SCREEN_HEIGHT),
+    log = (0, round(a.height * LOG_TOP_SHARE), round(quest_panel.LOG_WIDTH * a.height / REFERENCE_SCREEN_HEIGHT),
            round(a.height * LOG_BOTTOM_SHARE))
     changed = ImageChops.difference(a.crop(log), b.crop(log)).convert("L").point(lambda v: 255 if v > PIXEL_CHANGE else 0)
     return ImageStat.Stat(changed).mean[0] / 255 <= SAME_SCREEN_SHARE
@@ -80,6 +80,8 @@ def photos(first):
             wait(SETTLE_SECONDS)
             shot = capture_strip()
         shots.append(shot)
+    else:
+        print(f"stopped after {len(shots)} photos without reaching the bottom of the log")
     return shots or [first]
 
 

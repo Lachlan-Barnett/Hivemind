@@ -1,11 +1,13 @@
 """Reads the item a Beesmas shop is showing: its name and what it costs, from the shop's text."""
 import difflib
+import json
 import re
+from collections import Counter
 
-from PIL import ImageGrab, ImageOps
+from PIL import Image, ImageChops, ImageGrab, ImageOps
 
 import bee_ocr
-from bss_data import DISPLAY_NAMES, GAME_LIST_ORDER, HOW_TO_GET
+from bss_data import DATA_DIR, DISPLAY_NAMES, GAME_LIST_ORDER, HOW_TO_GET
 from honey_tracker import roblox_window
 
 # The part of the game searched for the shop's text, as shares of the window: below the honey counter and clear
@@ -24,6 +26,7 @@ NOT_A_COST = ("owned", "own", "have", "you have", "level", "lvl", "limit", "stoc
 NOT_A_NAME = {"purchase", "buy", "cost", "costs", "price", "sold out", "owned", "equip", "equipped", "close", "exit",
               "next", "back", "free", "beesmas"}
 NAME_MIN_LETTERS = 3
+CATALOG = json.loads((DATA_DIR / "beesmas_2026.json").read_text(encoding="utf-8"))   # launch-day prices from bssmeta.org
 NAME_LINES_ABOVE = 12
 KNOWN_MATCH = 0.82
 KNOWN = ["Honey"] + GAME_LIST_ORDER + [name for name in HOW_TO_GET if name not in GAME_LIST_ORDER and name != "Honey"]
@@ -35,7 +38,23 @@ REREAD_PAD = 0.4
 REREAD_MAX_WORDS = 4
 BW_CUTOFF = 150
 BW_BORDER = 16
-
+# Bee Bear's Catalog: a scrolling list of red cards, each with its name on a grey pill at the top left and, in a darker
+# box at the bottom right, a picture of each currency with its amount in white over it
+CARD_RED, PILL_GREY, COST_RED = (190, 59, 59), (226, 226, 226), (154, 43, 43)
+CARD_SLACK = 10
+CARD_BLOCK = 8
+CARD_MIN_BLOCKS = 100
+# Everything on a card is placed by the card's width: the pill from its top, the amounts from its bottom
+PILL = (0.02, 0.026, 0.59, 0.1)
+AMOUNTS = (0.56, 0.155, 1.0, 0.015)
+PILL_SPOT, COST_SPOT = (0.03, 0.062), (0.441, 0.07)
+CARD_EDGE_SHARE = 0.4
+# Text is read these ways: (how white it must be, zoom). Enough of them have to agree on it
+TEXT_READS = ((240, 2), (240, 3), (240, 4), (240, 6), (215, 3), (215, 5))
+AMOUNT_AGREE = 3
+NAME_AGREE = 2
+AMOUNT_GAP = 0.025
+AMOUNT = re.compile(r"[xX×*]([\d.,]+)$")
 
 def grab_game():
     """(a photo of the whole game window, None) or (None, why it couldn't be taken)."""
@@ -131,6 +150,122 @@ def is_name(line):
     letters = sum(c.isalpha() for c in text)
     return (letters >= NAME_MIN_LETTERS and not any(c.isdigit() for c in text)
             and text.lower().strip(" :!.") not in NOT_A_NAME and letters >= len(text.replace(" ", "")) * 0.7)
+
+
+def close_to(pixel, colour):
+    return all(abs(a - b) <= CARD_SLACK for a, b in zip(pixel, colour))
+
+
+def white_text(image, lightest):
+    r, g, b = image.convert("RGB").split()
+    return ImageChops.darker(ImageChops.darker(r, g), b).point(lambda v: 0 if v >= lightest else 255).convert("RGB")
+
+
+def catalog_cards(image):
+    """(left, top, right, bottom) of each whole item card in view, or None if the catalog isn't open."""
+    difference = ImageChops.difference(image, Image.new("RGB", image.size, CARD_RED)).split()
+    red = ImageChops.lighter(ImageChops.lighter(*difference[:2]), difference[2]).point(lambda v: 255 if v <= CARD_SLACK else 0)
+    blocks = red.resize((image.width // CARD_BLOCK, image.height // CARD_BLOCK), Image.BOX).point(lambda v: 255 if v == 255 else 0)
+    if blocks.histogram()[255] < CARD_MIN_BLOCKS:
+        return None
+    x0, y0, x1, y1 = (edge * CARD_BLOCK for edge in blocks.getbbox())
+    x0, y0, x1, y1 = max(0, x0 - CARD_BLOCK), max(0, y0 - CARD_BLOCK), min(image.width, x1 + CARD_BLOCK), min(image.height, y1 + CARD_BLOCK)
+    shares = red.crop((x0, y0, x1, y1)).resize((x1 - x0, 1), Image.BOX).getdata()
+    solid = [x for x, share in enumerate(shares) if share >= 255 * CARD_EDGE_SHARE]
+    if not solid:
+        return []
+    left, right = x0 + solid[0], x0 + solid[-1] + 1
+    width = right - left
+    edge = [red.getpixel((left + 2, y)) == 255 for y in range(y0, y1)] + [False]
+    cards, top = [], None
+    for y, on in enumerate(edge, y0):
+        if on and top is None:
+            top = y
+        elif not on and top is not None:
+            pill = round(left + PILL_SPOT[0] * width), round(top + PILL_SPOT[1] * width)
+            cost = round(left + COST_SPOT[0] * width), round(y - COST_SPOT[1] * width)
+            if (y - top > (PILL[3] + AMOUNTS[1]) * width and close_to(image.getpixel(pill), PILL_GREY)
+                    and close_to(image.getpixel(cost), COST_RED)):
+                cards.append((left, top, right, y))
+            top = None
+    return cards
+
+
+def currency(picture):
+    """Which currency's picture this is: a gingerbread bear is brown and a snowflake pale blue, on dark red."""
+    brown = blue = 0
+    for r, g, b in picture.getdata():
+        brown += r > g > b + 25 and g > 80
+        blue += b >= r and b > 150 and min(r, g, b) < TEXT_READS[-1][0]
+    if max(brown, blue) == 0:
+        return None
+    return "Gingerbread Bear" if brown > blue else "Snowflake"
+
+
+def read_catalog(image):
+    """Every item in Bee Bear's Catalog whose whole card is in view, as read_shop gives them, or None if the catalog
+    isn't open."""
+    cards = catalog_cards(image)
+    if cards is None:
+        return None
+    items = []
+    for left, top, right, bottom in cards:
+        width = right - left
+        pill = tuple(round(v) for v in (left + PILL[0] * width, top + PILL[1] * width, left + PILL[2] * width, top + PILL[3] * width))
+        area = tuple(round(v) for v in (left + AMOUNTS[0] * width, bottom - AMOUNTS[1] * width, right, bottom - AMOUNTS[3] * width))
+        name, costs = read_name(image.crop(pill)), read_costs(image.crop(area), width)
+        if name and costs:
+            items.append({"name": name, "costs": costs, "marks": [(pill, "name", name), (area, "cost", str(costs))]})
+    return items
+
+
+def readings(picture):
+    """What the picture's white text says, read each way in turn."""
+    for lightest, zoom in TEXT_READS:
+        text = ImageOps.expand(white_text(picture, lightest), BW_BORDER, fill="white")
+        yield " ".join(line.text for line in bee_ocr.read_lines(text, zoom))
+
+
+def read_name(pill):
+    """The item's name as the 2026 catalog spells it, or as read if it isn't in there."""
+    votes = Counter()
+    for text in readings(pill):
+        text = tidy_title(text)
+        if text:
+            votes[next(iter(difflib.get_close_matches(text, CATALOG, n=1, cutoff=KNOWN_MATCH)), text)] += 1
+    name, count = max(votes.items(), key=lambda vote: vote[1], default=("", 0))
+    return name if count >= NAME_AGREE else None
+
+
+def read_costs(area, card_width):
+    """{currency: amount}, or {} if any amount can't be read for certain."""
+    area = area.convert("RGB")
+    low = (0, area.height // 2, area.width, area.height)   # the amounts sit below the middle of their pictures
+    shares = white_text(area, TEXT_READS[-1][0]).convert("L").crop(low).resize((area.width, 1), Image.BOX).getdata()
+    amounts = []
+    for x in (x for x, share in enumerate(shares) if share < 255):
+        if amounts and x - amounts[-1][1] <= AMOUNT_GAP * card_width:
+            amounts[-1][1] = x
+        else:
+            amounts.append([x, x])
+    costs = {}
+    for left, right in amounts:
+        cell = area.crop((max(0, left - 3), 0, min(area.width, right + 4), area.height))
+        kind, amount = currency(cell), read_amount(cell.crop((0, low[1], cell.width, cell.height)))
+        if not kind or not amount:
+            return {}
+        costs[kind] = amount
+    return costs
+
+
+def read_amount(picture):
+    votes = Counter()
+    for text in readings(picture):
+        amount = AMOUNT.match(text.replace(" ", "").translate(DIGIT_LOOKALIKES))
+        if amount:
+            votes[int(re.sub(r"\D", "", amount.group(1)) or 0)] += 1
+    best, count = max(votes.items(), key=lambda vote: vote[1], default=(0, 0))
+    return best if count >= AMOUNT_AGREE else None
 
 
 def read_shop(image):

@@ -195,7 +195,7 @@ class QuestsPage(tk.Frame):
         self.refresh()
 
     def shown(self, kind):
-        return [q for q in self.quests or [] if kind == ALL or kind_of(q.title, self.moved) == kind]
+        return [q for q in self.quests or [] if kind == ALL or kind_of(q, self.moved) == kind]
 
     def refresh(self):
         for kind, chip in self.chips.items():
@@ -203,14 +203,14 @@ class QuestsPage(tk.Frame):
             chip.configure(text=kind + count, style="ChipOn.TButton" if kind == self.showing else "Chip.TButton")
         quests = self.shown(self.showing)
         self.tree.delete(*self.tree.get_children())
-        self.titles = {}
+        self.rows = {}
         for quest in quests:
             row = self.tree.insert("", "end", text=quest.title, open=True, tags=("title",))
-            self.titles[row] = quest.title
+            self.rows[row] = quest
             for goal in quest.goals:
                 child = self.tree.insert(row, "end", text=("✓  " if goal.done else "•  ") + goal.text,
                                          tags=("done",) if goal.done else ())
-                self.titles[child] = quest.title
+                self.rows[child] = quest
         self.picked_changed()
         self.show_plan(quests)
 
@@ -231,23 +231,23 @@ class QuestsPage(tk.Frame):
                 self.plan.insert("end", "•  ", "goal", title, ("goal", "quest"), (f"  {goal}" if goal else "") + "\n", "goal")
         self.plan.configure(state="disabled")
 
-    def picked_title(self):
+    def picked_quest(self):
         picked = self.tree.selection()
-        return self.titles.get(picked[0]) if picked else None
+        return self.rows.get(picked[0]) if picked else None
 
-    def other_kind(self, title):
-        return MAIN if kind_of(title, self.moved) == BEESMAS else BEESMAS
+    def other_kind(self, quest):
+        return MAIN if kind_of(quest, self.moved) == BEESMAS else BEESMAS
 
     def picked_changed(self):
-        title = self.picked_title()
-        self.move_button.configure(state="normal" if title else "disabled",
-                                   text=f"Move to {self.other_kind(title) if title else BEESMAS}")
+        quest = self.picked_quest()
+        self.move_button.configure(state="normal" if quest else "disabled",
+                                   text=f"Move to {self.other_kind(quest) if quest else BEESMAS}")
 
     def move(self):
-        title = self.picked_title()
-        if not title:
+        quest = self.picked_quest()
+        if not quest:
             return
-        self.moved[title.lower().replace("’", "'")] = self.other_kind(title)
+        self.moved[quest.title.lower().replace("’", "'")] = self.other_kind(quest)
         self.settings.save("moved", self.moved)
         self.refresh()
 

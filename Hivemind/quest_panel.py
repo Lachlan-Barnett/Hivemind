@@ -1,7 +1,7 @@
 """Finds the quest log's pieces by colour: each quest's title sits on a near-white strip, and each goal is a bar,
 green for the part done and red for the rest. A finished goal is green all the way across (its green varies between
 quests), so a bar with no red left in it is done. All the text is dark navy, so each piece is read with only its dark
-pixels kept, black on white."""
+pixels kept, black on white. Beesmas quests sit on a solid red panel instead, under a green strip with a white title."""
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -17,6 +17,8 @@ DIGIT_LOOKALIKES = str.maketrans({"O": "0", "o": "0", "I": "1", "l": "1", "|": "
 
 TITLE = (229, 240, 247)
 PANEL = (150, 195, 222)
+FESTIVE_TITLE = (59, 176, 88)
+FESTIVE_PANEL = (208, 47, 29)
 FRAMES = ((74, 113, 135), (84, 133, 148))
 COLOUR_SLACK = 9
 # Bar greens are bright (the grass behind the log is dark); bar red is a strong orange-red
@@ -28,12 +30,20 @@ RED_LEAD = 80
 DONE_RED_SHARE = 0.02
 # The log sits at the left; text out past this (on a 1080-high screen) is the game world behind it
 PANEL_WIDTH = 380
+# The log itself is this wide; past it the game shows, which would make the same piece look different after a scroll
+LOG_WIDTH = 300
 REFERENCE_HEIGHT = 1080
 # A row belongs to a piece when this share of the log's width is that piece's colour (text covers the rest)
 ROW_SHARE = 0.22
 # Rows of text can dip under that share for a row or two
 ROW_GAP = 3
 MIN_PIECE_HEIGHT = 12
+# A long white title hides most of its green strip for this many rows on a 1080-high screen
+FESTIVE_TEXT_ROWS = 20
+# A whole title strip is about a tenth as tall as it is wide
+WHOLE_TITLE_SHAPE = 0.085
+# The tick box sits at the right end of a title strip, past this share of its width
+TITLE_TEXT_SHARE = 0.91
 FRAME_REACH = 6
 # Text patterns: the same piece in two photos differs by about 1 (0-255), two different pieces by 9 or more
 PATTERN_SIZE = (160, 24)
@@ -68,6 +78,7 @@ class Piece:
     # Runs into the top or bottom of the picture, as a tightly cropped screenshot of the log does
     at_edge: bool = False
     text: str = ""
+    festive: bool = False
 
 
 def _matches(image, colour):
@@ -127,19 +138,26 @@ def find_pieces(image, whole_screen=True):
     the left of a full-height screen; a pasted screenshot can be cropped any way, so all of it is searched."""
     width = min(image.width, round(PANEL_WIDTH * image.height / REFERENCE_HEIGHT)) if whole_screen else image.width
     log = image.convert("RGB").crop((0, 0, width, image.height))
-    green, red, title = _green(log), _red(log), _matches(log, TITLE)
+    festive_panel, festive_title = _matches(log, FESTIVE_PANEL), _matches(log, FESTIVE_TITLE)
+    green, red = _green(log), ImageChops.subtract(_red(log), festive_panel)
     bar = ImageChops.lighter(green, red)
-    background = [p + sum(f) for p, *f in zip(_row_shares(_matches(log, PANEL)),
-                                               *(_row_shares(_matches(log, colour)) for colour in FRAMES))]
+    background = [sum(shares) for shares in zip(_row_shares(festive_panel),
+                                                *(_row_shares(_matches(log, colour)) for colour in (PANEL, *FRAMES)))]
     pieces = []
-    for kind, mask in (("goal", bar), ("title", title)):
+    text_gap = round(FESTIVE_TEXT_ROWS * log.height / REFERENCE_HEIGHT) if whole_screen else FESTIVE_TEXT_ROWS
+    for kind, mask, gap in (("goal", bar, ROW_GAP), ("title", _matches(log, TITLE), ROW_GAP), ("title", festive_title, text_gap)):
         rows = [share >= ROW_SHARE for share in _row_shares(mask)]
-        for start, end in _runs(rows, ROW_GAP):
+        for start, end in _runs(rows, gap):
             if end - start < MIN_PIECE_HEIGHT:
                 continue
             whole = framed(background, start, end, log.height)
             left, right = _columns(mask, (0, start, width, end))
             piece = Piece(kind, (left, start, right, end), whole, at_edge=start == 0 or end >= log.height)
+            if kind == "title":
+                piece.festive = mask is festive_title
+                # The game shows through the gap above a title, so only what's below it can be counted on
+                piece.whole = (end - start >= WHOLE_TITLE_SHAPE * (right - left)
+                               and framed(background, start, end, log.height, above_too=False))
             if kind == "goal":
                 band = piece.box
                 reds, greens = (sum(m.crop(band).histogram()[255:]) for m in (red, green))
@@ -149,20 +167,20 @@ def find_pieces(image, whole_screen=True):
     return sorted(pieces, key=lambda p: p.box[1])
 
 
-def framed(background, start, end, height):
+def framed(background, start, end, height, above_too=True):
     """Whether rows start..end have the log's background just above and just below them, so they're a whole piece.
     "Just" allows a few rows (more on bigger screens): edges blend into the background, more so on smaller screens."""
     reach = max(2, round(FRAME_REACH * height / REFERENCE_HEIGHT))
     above = background[max(0, start - reach):start]
     below = background[end:min(height, end + reach)]
-    return bool(above) and bool(below) and max(above) >= ROW_SHARE and max(below) >= ROW_SHARE
+    return max(below, default=0) >= ROW_SHARE and (not above_too or max(above, default=0) >= ROW_SHARE)
 
 
 def text_pattern(image, box):
     """The piece's dark text at a fixed size: the same title or goal in two photos gives the same pattern even when
     the reader reads it differently, so photos can be stitched on what they show rather than on what was read."""
     # Across the log's whole width, not the piece's own edges, which can come out a pixel or two different each photo
-    width = min(image.width, round(PANEL_WIDTH * image.height / REFERENCE_HEIGHT))
+    width = min(image.width, round(LOG_WIDTH * image.height / REFERENCE_HEIGHT))
     return dark_text(image.crop((0, box[1], width, box[3]))).convert("L").resize(PATTERN_SIZE, Image.BOX)
 
 
@@ -225,7 +243,11 @@ def read_piece(image, piece):
     """The piece's text. It's read two ways first; if those agree and no number came out mangled, that's it.
     Otherwise it's read a few more ways and the reading most of them agree on wins: each way slips on different
     letters (one takes an 8 for a 3, another a 3 for an a), so they rarely slip on the same one."""
-    crop = image.crop(piece.box)
+    left, top, right, bottom = piece.box
+    crop = image.crop((left, top, left + round((right - left) * TITLE_TEXT_SHARE), bottom) if piece.kind == "title" else piece.box)
+    if piece.festive:   # white letters: turned dark, like every other piece's
+        r, g, b = crop.convert("RGB").split()
+        crop = ImageOps.invert(ImageChops.darker(ImageChops.darker(r, g), b)).convert("RGB")
     enlarge = FULL_SIZE_HEIGHT[piece.kind] / max(1, crop.height)
     small = enlarge >= ENLARGE_FROM
     if small:

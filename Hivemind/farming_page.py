@@ -21,7 +21,6 @@ PAGE_TITLE = "Farming"
 ROBLOX_TITLE = "Roblox"
 BUFF_ICON_SIZE = 38
 BUFF_BANNER = "READING BUFFS  —  HANDS OFF THE MOUSE  ·  Esc stops"
-FOCUS_SECONDS = 0.5
 PANEL_MIN_HEIGHT = 300
 BODY_MIN_HEIGHT = 380
 HUGE_WIDTH = 10 ** 6
@@ -321,22 +320,15 @@ class FarmingPage(tk.Frame):
 
     def buff_worker(self, window):
         import pyautogui
-        from bss_abort import ScanStopped, arm, check_stop, release, taking_photos, wait
-        from bss_roblox_window import hover
+        from bss_abort import ScanStopped, arm, check_stop, release, taking_photos
+        from bss_roblox_window import hover, switch_to
 
         start = pyautogui.position()
         try:
             with taking_photos():
                 arm()
                 try:
-                    if window.isMinimized:
-                        window.restore()
-                    pyautogui.press("alt")
-                    try:
-                        window.activate()
-                    except Exception:
-                        pass
-                    wait(FOCUS_SECONDS)
+                    switch_to(window)
                     shot, _ = tracker.grab_game_top()
                     row = buffs.find_row(shot) if shot is not None else None
                     if row is None:

@@ -25,5 +25,11 @@ def hours_for(needed, have, rates):
     return {name: amount / rates[name] if rates.get(name) else None for name, amount in left.items() if amount > 0}
 
 
+def in_days(hours):
+    days = hours / 24
+    text = f"{days:,.0f}" if days >= 10 else f"{days:.1f}".removesuffix(".0")
+    return f"{text} day{'' if text == '1' else 's'}"
+
+
 def describe(hours):
     return f"{max(1, round(hours * 60))} min" if hours < 1 else f"{hours:,.0f} hour{'' if round(hours) == 1 else 's'}"

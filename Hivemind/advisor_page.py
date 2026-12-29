@@ -1,12 +1,14 @@
 import math
+import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from PIL import Image, ImageGrab, ImageTk
+from PIL import Image, ImageTk
 
 import app_theme as theme
 import amulets
 import honey_history
+import honey_tracker
 import swap_cost
 from advice import COLUMNS, HIVE_COLOURS, ROWS, Advice, advise, fit_count, leaning, stage_of, summary
 from advisor_icon import make_icon
@@ -14,15 +16,15 @@ from app_paths import APP_DIR
 from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, scan_buttons, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD
 from bee_data import BEES, MAX_LEVEL
+from buff_hover import MouseLocked
+from scan_banner import ScanBanner
 from sources import load_sources
 
 APP_TITLE = "Hivemind"
 PAGE_TITLE = "Advisor"
-ROBLOX_TITLE = "Roblox"
 AMULET_DIR = APP_DIR / "templates" / "amulets"
 AMULET_SIZE = 48
-SCREENSHOT_DIR = APP_DIR / "screenshots" / "amulets"
-GRAB_DELAY_MS = 1200
+POLL_MS = 200
 MAX_HEX_RADIUS = 34
 MIN_HEX_RADIUS = 4
 HEX_MARGIN = 4
@@ -58,9 +60,13 @@ class AdvisorPage(tk.Frame):
         self.highlight = set()
         self.owned = amulets.load_owned()
         self.last_read = []
+        self.photos_ready = False
+        self.result = None
+        self.banner = ScanBanner(self)
         self.build()
         self.refresh()
         self.resize_pending = watch_size(self, self.relayout)
+        self.poll_id = self.after(POLL_MS, self.poll)
 
     # ---------- layout ----------
 
@@ -303,17 +309,13 @@ class AdvisorPage(tk.Frame):
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
         intro = ttk.Label(frame, style="Hint.TLabel", justify="left",
-                          text="Generate an amulet in game and leave its Keep / Replace screen open (or open an amulet's "
-                               "stats), then press Scan Amulets. Or take a screenshot with Win+Shift+S and press Paste "
-                               "screenshot. It rates the stats for the hive colour picked above.")
+                          text="Scan Amulets hovers the round gear icons right of your hotbar and reads every amulet you're "
+                               "wearing. If a new amulet's Keep / Replace screen is open, it compares the two instead. Stats "
+                               "are rated for the hive colour picked above.")
         intro.grid(row=0, column=0, sticky="ew")
         auto_wrap(intro)
-        buttons = ttk.Frame(frame, style="Card.TFrame")
-        buttons.grid(row=1, column=0, sticky="ew", pady=(10, 10))
-        ttk.Button(buttons, text="Paste screenshot", style="Small.TButton", command=self.paste_screenshot).pack(
-            side="left")
-        self.save_buttons = ttk.Frame(buttons, style="Card.TFrame")
-        self.save_buttons.pack(side="right")
+        self.save_buttons = ttk.Frame(frame, style="Card.TFrame")
+        self.save_buttons.grid(row=1, column=0, sticky="e", pady=(10, 10))
         banner = tk.Frame(frame, background=theme.CARD_ALT, bd=0)
         banner.grid(row=2, column=0, sticky="ew")
         self.amulet_pictures = tk.Frame(banner, background=theme.CARD_ALT, bd=0)
@@ -352,9 +354,9 @@ class AdvisorPage(tk.Frame):
 
     def reset(self):
         if not self.owned and not self.last_read:
-            messagebox.showinfo(APP_TITLE, "Nothing to reset. You haven't read or saved any amulets.")
+            messagebox.showinfo(APP_TITLE, "Nothing to reset. You haven't scanned any amulets.")
             return
-        if self.owned and not messagebox.askyesno(APP_TITLE, "Forget the amulets you saved as yours?\n\n" + "\n".join(sorted(self.owned))):
+        if self.owned and not messagebox.askyesno(APP_TITLE, "Forget your amulets?\n\n" + "\n".join(sorted(self.owned))):
             return
         self.owned, self.last_read = {}, []
         amulets.save_owned(self.owned)
@@ -362,87 +364,86 @@ class AdvisorPage(tk.Frame):
         self.set_status("Reset done.")
 
     def start_scan(self):
-        import pygetwindow
-
+        window = honey_tracker.roblox_window()
         if not self.shell.begin_scan(self):
             return
-        windows = [w for w in pygetwindow.getWindowsWithTitle(ROBLOX_TITLE) if w.title == ROBLOX_TITLE]
-        if not windows:
+        if window is None:
             self.shell.end_scan(self, False)
-            messagebox.showinfo(APP_TITLE, "Couldn't find the Roblox window. Open Bee Swarm Simulator with the amulet "
-                                           "on screen, or use Paste screenshot.")
+            messagebox.showinfo(APP_TITLE, "Couldn't find the Roblox window. Open Bee Swarm Simulator first.")
             return
-        self.set_status("Reading the amulet screen...")
-        self.winfo_toplevel().iconify()
-        try:
-            if windows[0].isMinimized:
-                windows[0].restore()
-            windows[0].activate()
-        except pygetwindow.PyGetWindowException:
-            pass
-        self.after(GRAB_DELAY_MS, self.grab_game)
+        self.set_status("Reading your amulets — hands off the mouse and keyboard. Press Esc to stop.")
+        self.banner.show()
+        threading.Thread(target=self.worker, args=(window,), daemon=True).start()
 
-    def grab_game(self):
-        image = ImageGrab.grab()
-        self.winfo_toplevel().deiconify()
-        self.winfo_toplevel().lift()
+    def worker(self, window):
+        from amulet_scan import scan_amulets
+        from bss_abort import ScanStopped
+
+        try:
+            self.result = ("ok", scan_amulets(window, self.mark_photos_ready))
+        except ScanStopped:
+            self.result = ("stopped", None)
+        except MouseLocked as problem:
+            self.result = ("error", str(problem))
+        except Exception as problem:
+            self.result = ("error", f"{type(problem).__name__}: {problem}")
+
+    def mark_photos_ready(self):
+        self.photos_ready = True
+
+    def poll(self):
+        if self.photos_ready:
+            self.photos_ready = False
+            self.banner.hide()
+            self.set_status("Photos taken — the game is yours again. Reading them in the background…")
+            self.shell.photos_taken(self)
+        if self.result is not None:
+            result, self.result = self.result, None
+            self.finish_scan(*result)
+        self.poll_id = self.after(POLL_MS, self.poll)
+
+    def finish_scan(self, kind, payload):
+        self.banner.hide()
+        if kind != "ok":
+            self.shell.end_scan(self, False)
+            self.shell.bring_to_front()
+            self.set_status("Stopped reading amulets (Esc)." if kind == "stopped" else "Couldn't read your amulets.")
+            if kind == "error":
+                messagebox.showwarning(APP_TITLE, payload)
+            return
+        self.last_read, worn = payload
         go_on = True
-        if not self.shell.running_everything:
-            self.read_image(image)
-        elif self.read_image(image, only_named=True):
-            go_on = messagebox.askokcancel(APP_TITLE, "Your amulet is read. If the Keep / Replace screen is still open, choose "
-                                                      "one in the game first.\n\nThen press OK to scan everything else.")
+        self.tabs.select(1)
+        self.show_amulets()
+        if self.last_read:
+            self.set_status("Read the old and new amulets.")
+            self.shell.bring_to_front()
+            if self.shell.running_everything:
+                go_on = messagebox.askokcancel(APP_TITLE, "Your new amulet is read. Choose Keep or Replace in the game first."
+                                                          "\n\nThen press OK to scan everything else.")
+        elif worn:
+            for amulet in worn:
+                self.wear(amulet)
+            amulets.save_owned(self.owned)
+            self.refresh()
+            self.set_status(f"Read {len(worn)} amulet{'' if len(worn) == 1 else 's'} you're wearing.")
+        else:
+            self.set_status("No amulets found. Make sure the round gear icons right of your hotbar are showing, then scan again.")
         self.shell.end_scan(self, go_on)
 
-    def paste_screenshot(self):
-        image = ImageGrab.grabclipboard()
-        if isinstance(image, list):
-            image = next((Image.open(path) for path in image if str(path).lower().endswith((".png", ".jpg", ".jpeg", ".bmp"))),
-                         None)
-        if not isinstance(image, Image.Image):
-            messagebox.showinfo(APP_TITLE, "There's no screenshot on the clipboard. Take one with Win+Shift+S first.")
+    def wear(self, amulet):
+        kind = amulet.kind or "Amulet"
+        if self.owned.get(kind) == amulet:
             return
-        self.set_status("Reading the screenshot...")
-        self.update_idletasks()
-        self.read_image(image.convert("RGB"))
-
-    def read_image(self, image, only_named=False):
-        """True if it found an amulet. only_named skips a screen that never says Amulet, as other text can look like stats."""
-        try:
-            SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
-            image.save(SCREENSHOT_DIR / amulets.LAST_READ_NAME)
-        except OSError:
-            pass
-        try:
-            found = amulets.read_amulets(image)
-        except Exception as problem:
-            messagebox.showwarning(APP_TITLE, f"Couldn't read the amulet: {problem}")
-            self.set_status("Couldn't read the amulet.")
-            return False
-        if only_named and not any(amulet.kind for amulet in found):
-            return False
-        self.tabs.select(1)
-        if not found:
-            self.last_read = []
-            self.show_amulets()
-            self.show_verdict("No amulet stats found")
-            self.reasons.configure(text="Make sure the amulet's stats are on screen and not covered, then try again.")
-            self.set_status("No amulet stats found.")
-            return False
-        self.last_read = found[-2:]
-        self.show_amulets()
-        self.set_status(f"Read {len(self.last_read)} amulet{'s' if len(self.last_read) > 1 else ''}.")
-        return True
+        self.owned = {name: worn for name, worn in self.owned.items() if amulets.family(name) != amulets.family(kind)}
+        self.owned[kind] = amulet
+        honey_history.note_amulet(kind)
 
     def save_amulet(self, amulet):
-        kind = amulet.kind or "Amulet"
-        if kind != amulets.family(kind):
-            self.owned = {name: worn for name, worn in self.owned.items() if amulets.family(name) != amulets.family(kind)}
-        self.owned[kind] = amulet
+        self.wear(amulet)
         amulets.save_owned(self.owned)
-        honey_history.note_amulet(kind)
-        self.set_status(f"Saved as your {kind}.")
         self.refresh()
+        self.set_status(f"Saved as your {amulet.kind or 'Amulet'}.")
 
     def show_amulets(self):
         colour = self.hive_colour
@@ -460,29 +461,27 @@ class AdvisorPage(tk.Frame):
             for label, amulet in (("Save old as mine", read[0]), ("Save new as mine", read[1])):
                 ttk.Button(self.save_buttons, text=label, style="Small.TButton",
                            command=lambda a=amulet: self.save_amulet(a)).pack(side="left", padx=(8, 0))
-        elif len(read) == 1:
-            amulet = read[0]
-            headings = ("Stat", "This amulet", "", f"For a {colour.lower()} hive")
-            count = amulets.good_lines(amulet, colour)
-            self.show_verdict(f"{amulet.kind or 'Amulet'}: scores {amulets.score(amulet, colour):.1f} "
-                              f"for a {colour.lower()} hive")
-            self.reasons.configure(text=f"{count} of its lines matter a lot for {colour.lower()}."
-                                   + (" The guides say that's worth keeping." if count >= amulets.GOOD_LINES else ""))
-            ttk.Button(self.save_buttons, text="Save as mine", style="Small.TButton",
-                       command=lambda: self.save_amulet(amulet)).pack(side="left")
+            table = [(tuple(row), row[-1]) for row in amulets.rows(read, colour)]
+        elif self.owned:
+            headings = ("Stat", "Yours", "Amulet", f"For a {colour.lower()} hive")
+            self.show_verdict(f"You're wearing {len(self.owned)} amulet{'' if len(self.owned) == 1 else 's'}")
+            self.reasons.configure(text=f"Scores for a {colour.lower()} hive:  " + "   ·   ".join(
+                f"{kind.removesuffix(' Amulet')} {amulets.score(amulet, colour):.1f}" for kind, amulet in self.owned.items()))
+            table = [((stat, yours, kind.removesuffix(" Amulet"), matters), matters) for kind, amulet in self.owned.items()
+                     for stat, yours, matters in amulets.rows([amulet], colour)]
         else:
             headings = ("Stat", "Old", "New", f"For a {colour.lower()} hive")
-            self.show_verdict("No amulet read yet")
+            self.show_verdict("No amulets read yet")
             self.reasons.configure(text="")
+            table = []
         for column, heading in zip(("Stat", "Old", "New", "Matters"), headings):
             tree.heading(column, text=heading, anchor="w")
         tree.column("Stat", width=190, minwidth=100, stretch=True)
         tree.column("Old", width=170, minwidth=60, stretch=True)
-        tree.column("New", width=170 if len(read) == 2 else 0, minwidth=0, stretch=len(read) == 2)
+        tree.column("New", width=170, minwidth=60, stretch=True)
         tree.column("Matters", width=120, minwidth=80, stretch=False)
-        for row in amulets.rows(read, colour) if read else []:
-            values = (row[0], row[1], row[2] if len(read) == 2 else "", row[-1])
-            tags = ("key",) if row[-1] in ("Key", "High") else ("none",) if row[-1] in ("None", amulets.NOT_RATED) else ()
+        for values, matters in table:
+            tags = ("key",) if matters in ("Key", "High") else ("none",) if matters in ("None", amulets.NOT_RATED) else ()
             tree.insert("", "end", values=values, tags=tags)
         self.amulet_sorter.apply(tree)
         self.show_pictures()
@@ -496,11 +495,11 @@ class AdvisorPage(tk.Frame):
         self.aims.configure(state="disabled")
 
     def show_pictures(self):
-        """The amulets just read, or else the ones saved as yours."""
+        """The two being compared, or else the ones you're wearing."""
         for child in self.amulet_pictures.winfo_children():
             child.destroy()
-        shown = (list(zip(("Old", "New"), (a.kind for a in self.last_read))) if len(self.last_read) == 2 else
-                 [(amulet.kind, amulet.kind) for amulet in self.last_read or self.owned.values()])
+        shown = (list(zip(("Old", "New"), (a.kind for a in self.last_read))) if self.last_read else
+                 [(kind, kind) for kind in self.owned])
         for caption, kind in shown:
             path = AMULET_DIR / f"{kind}.webp"
             if not path.exists():   # the screen didn't say which tier it is
@@ -536,6 +535,7 @@ class AdvisorPage(tk.Frame):
         self.refresh()
 
     def destroy(self):
+        self.after_cancel(self.poll_id)
         if self.resize_pending["id"] is not None:
             self.after_cancel(self.resize_pending["id"])
         super().destroy()
