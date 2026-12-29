@@ -11,7 +11,7 @@ import buff_hover
 import buffs
 import honey_tracker as tracker
 from farming_icon import make_icon
-from app_layout import ScrollArea, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
 from app_theme import FONT
 from bss_honey import learn_honey_digits, locate_honey_number
 from scan_banner import ScanBanner
@@ -37,6 +37,7 @@ class FarmingPage(tk.Frame):
     def __init__(self, master, shell):
         super().__init__(master, background=theme.BG)
         self.shell = shell
+        self.run_sorter = Sorter(newest_first="When")
         self.settings = theme.Section("farming")
         saved_mode = self.settings.load().get("mode")
         self.mode = saved_mode if saved_mode in tracker.MODES else "quarter"
@@ -540,6 +541,7 @@ class FarmingPage(tk.Frame):
             verdict = (run.get("bottleneck") or {}).get("title", "—")
             self.history.insert("", "end", values=(when, length, tracker.short(run["made"]),
                                                    tracker.short(run["per_hour"]), verdict))
+        self.run_sorter.apply(self.history)
         self.refresh_live()
         self.draw_chart()
 

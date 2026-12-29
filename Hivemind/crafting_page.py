@@ -2,6 +2,7 @@ import json
 import queue
 import threading
 import tkinter as tk
+from collections import defaultdict
 from datetime import datetime
 from tkinter import messagebox, ttk
 from tkinter.font import Font
@@ -10,7 +11,7 @@ from PIL import Image, ImageTk
 
 import app_theme as theme
 import crafting_reset as reset
-from app_layout import ScrollArea, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD, FONT_MONO, match_title_bar
 from crafting_icon import make_icon
 from scan_banner import ScanBanner
@@ -21,7 +22,7 @@ from bss_crafting import (
 )
 from bss_data import DATA_DIR, DISPLAY_NAMES, FINAL_ITEMS, ITEM_INFO
 from bss_tables import (
-    compute, fmt_amount, game_list_key, inventory_rows, read_in_latest_scan, render_craft_now, resource_rows,
+    compute, fmt_amount, game_list_key, read_in_latest_scan, render_craft_now, resource_rows,
     RESOURCE_COLUMNS, scan_items, totals_for, tracked_items, write_note,
 )
 
@@ -46,7 +47,7 @@ RESOURCE_TABLE_COLUMNS = 6
 DETAILS_FROM = 5   # How To Get is repeated under the table, where a long one fits
 CELL_PADDING = 18
 MIN_COLUMN_WIDTH = 30
-LIST_WIDTH = 370
+LIST_WIDTH = 384
 MIN_LAST_COLUMN = 140
 
 
@@ -117,7 +118,7 @@ class CraftingPage(tk.Frame):
         self.bought = set(load_json(BOUGHT_PATH, []))
         self.font, self.bold = Font(font=FONT), Font(font=FONT_BOLD)
         self.type_filter = ALL_TYPES
-        self.inventory_sort = (None, False)   # (column, descending); no column is the game's own order
+        self.sorters = defaultdict(Sorter)
         self.log_queue = queue.Queue()
         self.scan_result = None
         self.scanning = False
@@ -269,8 +270,8 @@ class CraftingPage(tk.Frame):
         buttons.pack(fill="x")
         wrap_row(buttons, [ttk.Button(buttons, text="Choose / Remove", style="Small.TButton", command=self.toggle_chosen),
                            ttk.Button(buttons, text="Remove All", style="Small.TButton", command=self.remove_all)], "Card.TFrame")
-        self.items = self.make_tree(card, ("Owned", "#", "Item", "Type"), (58, 26, 142, 96), anchors=("center", "e", "w", "w"))
-        for column, width in (("Owned", 58), ("#", 26), ("Type", 96)):
+        self.items = self.make_tree(card, ("Owned", "#", "Item", "Type"), (72, 26, 142, 96), anchors=("center", "e", "w", "w"))
+        for column, width in (("Owned", 72), ("#", 26), ("Type", 96)):
             self.items.column(column, width=width, minwidth=width, stretch=False)
         self.items.tag_configure("bought", foreground=theme.GREEN)
         self.items.tag_configure("chosen", foreground=theme.PURPLE, background=theme.PURPLE_CELL)
@@ -367,7 +368,7 @@ class CraftingPage(tk.Frame):
         auto_wrap(note)
         holder = ttk.Frame(frame, style="Card.TFrame")
         holder.pack(fill="both", expand=True)
-        return {"frame": frame, "note": note, "holder": holder, "tree": None}
+        return {"title": title, "frame": frame, "note": note, "holder": holder, "tree": None}
 
     def make_inventory_tab(self):
         tab = self.make_tab("Current Inventory")
@@ -440,14 +441,15 @@ class CraftingPage(tk.Frame):
         if not rows:
             tab["tree"] = None
             return
-        widths = [max([self.bold.measure(h)] + [self.font.measure(r[i]) for r in rows]) + CELL_PADDING for i, h in enumerate(headers)]
+        widths = [max([self.bold.measure(h + " ▼")] + [self.font.measure(r[i]) for r in rows]) + CELL_PADDING for i, h in enumerate(headers)]
         tab["tree"] = self.make_tree(tab["holder"], headers, widths)
         self.fit_columns(tab["tree"], widths)
         for i, row in enumerate(rows):
             tags = ["odd"] if i % 2 else []
             if row_tags:
                 tags += row_tags(row)
-            tab["tree"].insert("", "end", values=row, tags=tags)
+            tab["tree"].insert("", "end", iid=str(i), values=row, tags=tags)
+        self.sorters[tab["title"]].apply(tab["tree"])
 
     def show_item_costs(self, have):
         tab = self.item_costs
@@ -478,6 +480,7 @@ class CraftingPage(tk.Frame):
                             tags=tags)
             if not costs:
                 tree.insert(parent, "end", text="    Free", values=("", ""), tags=["muted"])
+        self.sorters[tab["title"]].apply(tree)
 
     @staticmethod
     def item_title(name):
@@ -501,6 +504,7 @@ class CraftingPage(tk.Frame):
             self.items.insert("", "end", iid=name, tags=tags,
                               values=(TICKED if bought else UNTICKED, ITEM_NUMBERS[name], name, info["category"]))
             shown += 1
+        self.sorters["All items"].apply(self.items)
         self.catalogue_count.configure(text=f"{len(self.selection)} chosen  ·  {shown} shown")
         kept = [name for name in picked if self.items.exists(name)]
         if kept:
@@ -545,7 +549,7 @@ class CraftingPage(tk.Frame):
                         lambda row: ["done"] if row[2] == "0" else ["warn"] if "⚠" in row[4] else [])
         tree = self.resources["tree"]
         if tree is not None:
-            details = dict(zip(tree.get_children(), rows))
+            details = {str(i): row for i, row in enumerate(rows)}
             tree.bind("<<TreeviewSelect>>", lambda e: self.show_details(details, tree.selection()))
         table, _, notes = render_craft_now(have, gross, net, names).partition("\n\n")
         self.show_table(self.craft_now, *markdown_rows(table), notes.replace("\n\n", "\n").replace("**", ""),
@@ -567,22 +571,13 @@ class CraftingPage(tk.Frame):
         note = "No scan yet."
         if rows:
             note = f"Last scan: {datetime.fromtimestamp(LAST_SCAN_PATH.stat().st_mtime):%d %b %Y, %H:%M}"
-        column, descending = self.inventory_sort
-        shown = inventory_rows(rows, self.inventory_search.get(), column, descending)
+        search = self.inventory_search.get().strip().lower()
+        shown = [[DISPLAY_NAMES.get(n, n), a] for n, a in rows if search in DISPLAY_NAMES.get(n, n).lower()]
         if rows and not shown:
             note += "  ·  Nothing matches your search."
-        headers = [name + ("  ↕" if i != column else "  ▼" if descending else "  ▲") for i, name in enumerate(("Resource", "Amount"))]
-        self.show_table(self.inventory, headers, shown, note,
+        self.show_table(self.inventory, ["Resource", "Amount"], shown, note,
                         lambda row: ["warn"] if "read '" in row[1] or "typed" in row[1]
                         else ["muted"] if row[1].startswith(("0 (", "no amount")) else [])
-        if self.inventory["tree"] is not None:
-            for i, header in enumerate(headers):
-                self.inventory["tree"].heading(header, command=lambda i=i: self.sort_inventory(i))
-
-    def sort_inventory(self, column):
-        """Each click on a column goes up, then down, then back to the game's order."""
-        self.inventory_sort = {(column, False): (column, True), (column, True): (None, False)}.get(self.inventory_sort, (column, False))
-        self.show_inventory()
 
     # ---------- adding & removing ----------
 
@@ -605,7 +600,9 @@ class CraftingPage(tk.Frame):
         return "break"
 
     def double_click_item(self, event):
-        if self.items.identify_column(event.x) == TICK_COLUMN or not self.items.identify_row(event.y):
+        if not self.items.identify_row(event.y):
+            return None   # a quick second click on a column name
+        if self.items.identify_column(event.x) == TICK_COLUMN:
             return "break"
         return self.toggle_chosen()
 

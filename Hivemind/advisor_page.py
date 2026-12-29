@@ -11,7 +11,7 @@ import swap_cost
 from advice import COLUMNS, HIVE_COLOURS, ROWS, Advice, advise, fit_count, leaning, stage_of, summary
 from advisor_icon import make_icon
 from app_paths import APP_DIR
-from app_layout import ScrollArea, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD
 from bee_data import BEES, MAX_LEVEL
 from sources import load_sources
@@ -48,6 +48,7 @@ class AdvisorPage(tk.Frame):
     def __init__(self, master, shell):
         super().__init__(master, background=theme.BG)
         self.shell = shell
+        self.advice_sorter, self.amulet_sorter = Sorter(), Sorter()
         self.settings = theme.Section("advisor")
         self.sources = self.load()
         self.hive_colour = self.starting_colour()
@@ -453,6 +454,7 @@ class AdvisorPage(tk.Frame):
             values = (row[0], row[1], row[2] if len(read) == 2 else "", row[-1])
             tags = ("key",) if row[-1] in ("Key", "High") else ("none",) if row[-1] in ("None", amulets.NOT_RATED) else ()
             tree.insert("", "end", values=values, tags=tags)
+        self.amulet_sorter.apply(tree)
         aims = amulets.COLOURS[colour]["aim"] + amulets.GENERAL
         neck = honey_history.bottleneck(self.sources["runs"])
         if neck:
@@ -573,6 +575,7 @@ class AdvisorPage(tk.Frame):
         for index, item in enumerate(self.advice):
             self.tree.insert("", "end", iid=str(index), values=(item.priority, item.title),
                              tags=(PRIORITY_TAGS[item.priority],))
+        self.advice_sorter.apply(self.tree)
         if self.advice:
             self.tree.selection_set("0")
             self.tree.focus("0")

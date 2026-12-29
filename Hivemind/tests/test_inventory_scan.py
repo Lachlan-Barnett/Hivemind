@@ -11,7 +11,6 @@ from bss_grid import GridItem, find_label, grid_cells, load_icons, match_icon, r
 from bss_inventory_match import find_cards, load_digit_templates, missing_cards, name_band, process_image, read_quantity
 from bss_learn import read_name
 from bss_scan import count_without_amounts
-from bss_tables import inventory_rows
 from bss_roblox_window import STRIP_WIDTH_FRACTION, detect_layout, find_grid_box, grid_centre
 
 LIST_VIEW = [("Ticket", 3928), ("Sprinkler Builder", None), ("Gumdrops", 800), ("Coconut", 158), ("Stinger", 315),
@@ -51,12 +50,6 @@ assert match_icon(Image.open(ICON_DIR / "Gingerbread Bear.png").convert("RGB"), 
 found, unread = {}, {"Sprinkler Builder": "", "Bear Bee Jelly": "", "Glue": ""}
 count_without_amounts(found, unread)
 assert found == {"Sprinkler Builder": 1, "Bear Bee Jelly": 0} and unread == {"Glue": ""}
-
-scan = [["Honey", "36,143 (36.14 K)"], ["Glue", "178"], ["Oil", "no amount shown"], ["Coconut", "0 (none in your items)"], ["Blue Extract", "1,095"]]
-assert [r[0] for r in inventory_rows(scan)] == ["Honey", "Glue", "Oil", "Coconuts", "Blue Extract"]
-assert [r[0] for r in inventory_rows(scan, column=1)] == ["Coconuts", "Glue", "Blue Extract", "Honey", "Oil"]
-assert [r[0] for r in inventory_rows(scan, column=1, descending=True)] == ["Honey", "Blue Extract", "Glue", "Coconuts", "Oil"]
-assert [r[0] for r in inventory_rows(scan, " EX ", 0)] == ["Blue Extract"] and inventory_rows(scan, "zzz") == []
 
 # The Aged Gingerbread Bear's description reaches the card's edge, which used to hide the whole card.
 long_text = Image.open(HERE / "pictures" / "long_text.png").convert("RGB")

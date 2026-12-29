@@ -8,7 +8,7 @@ from PIL import Image, ImageGrab, ImageTk
 
 import app_theme as theme
 import read_debug
-from app_layout import ScrollArea, auto_wrap, clear_grid, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, watch_size, width_mode, wrap_row
 from app_theme import FONT, match_title_bar
 from beesmas_icon import make_icon
 from beesmas_shop import costs_in, grab_game, read_shop, tidy_title
@@ -113,6 +113,7 @@ class BeesmasPage(tk.Frame):
     def __init__(self, master, shell):
         super().__init__(master, background=theme.BG)
         self.shell = shell
+        self.shop_sorter, self.total_sorter = Sorter(), Sorter()
         self.items, self.gathered = load_shop()
         self.watching = False
         self.reading = False
@@ -310,6 +311,7 @@ class BeesmasPage(tk.Frame):
             tags = (["odd"] if i % 2 else []) + (["ticked"] if info.get("picked") else [])
             self.shop.insert("", "end", iid=name, tags=tags,
                              values=(TICKED if info.get("picked") else UNTICKED, name, cost_summary(info["costs"])))
+        self.shop_sorter.apply(self.shop)
         kept = [iid for iid in picked if self.shop.exists(iid)]
         if kept:
             self.shop.selection_set(kept)
@@ -328,6 +330,7 @@ class BeesmasPage(tk.Frame):
             tags = (["odd"] if i % 2 else []) + (["ticked"] if done else [])
             self.totals.insert("", "end", iid=resource, tags=tags,
                                values=(TICKED if done else UNTICKED, shown(resource), fmt_amount(resource, amount)))
+        self.total_sorter.apply(self.totals)
         kept = [iid for iid in ticked if self.totals.exists(iid)]
         if kept:
             self.totals.selection_set(kept)
@@ -385,7 +388,9 @@ class BeesmasPage(tk.Frame):
 
     def edit_clicked(self, event):
         row = self.shop.identify_row(event.y)
-        if not row or self.shop.identify_column(event.x) == TICK_COLUMN:
+        if not row:
+            return None   # a quick second click on a column name
+        if self.shop.identify_column(event.x) == TICK_COLUMN:
             return "break"
         answer = EditItem.ask(self, row, self.items[row]["costs"])
         if answer:

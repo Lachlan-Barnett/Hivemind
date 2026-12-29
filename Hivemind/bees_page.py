@@ -14,7 +14,7 @@ from bee_extras import known_beequip
 from bees_icon import make_icon
 from scan_banner import ScanBanner
 from scan_log import LOG
-from app_layout import ScrollArea, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
+from app_layout import ScrollArea, Sorter, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
 from app_theme import FONT, FONT_BOLD, FONT_MONO, FONT_SMALL, match_title_bar
 from bee_data import (
     BEES, DATA_DIR, HIVE_PATH, MAX_LEVEL, TREAT_NAMES, TREATS_OWNED_PATH, bond_for, bond_to_level, expected_denominator, favourite,
@@ -129,6 +129,7 @@ class BeesPage(tk.Frame):
     def __init__(self, master, shell):
         super().__init__(master, background=theme.BG)
         self.shell = shell
+        self.bee_sorter, self.treat_sorter = Sorter(), Sorter()
         self.settings = theme.Section("bees")
         self.hive = load_json(HIVE_PATH, {"scanned": None, "bees": []})
         self.owned = load_json(TREATS_OWNED_PATH, {})
@@ -513,7 +514,7 @@ class BeesPage(tk.Frame):
             tab["gift_count"].pack(side="left", padx=12)
         tree = self.make_tree(tab["holder"], ("Slot", "Bee", "Gifted", "Level", "Bond", "Next level at", "Still needed",
                                               "Progress", "Mutation", "Beequip", "Favourite"),
-                              (60, 150, 60, 60, 110, 110, 110, 80, 140, 130, 110),
+                              (60, 150, 72, 68, 110, 118, 118, 90, 140, 130, 110),
                               anchors=("w", "w", "center", "e", "e", "e", "e", "e", "w", "w", "w"))
         tab["gift_button"].configure(command=lambda: self.toggle_gifted(tree))
         gifted = [b for b in bees if b.get("gifted")]
@@ -533,7 +534,8 @@ class BeesPage(tk.Frame):
                 "—" if maxed else (f"{needed:,}" if needed is not None else "?"),
                 "" if share is None else f"{share:.1%}", bee.get("mutation") or "", bee.get("beequip") or "",
                 favourite(bee["bee"]) or "none"))
-        tree.bind("<Double-1>", lambda e: self.pick_from_table(tree))
+        self.bee_sorter.apply(tree)
+        tree.bind("<Double-1>", lambda e: self.pick_from_table(tree) if tree.identify_row(e.y) else None)
         tree.bind("<Return>", lambda e: self.pick_from_table(tree))
         tree.bind("<KeyPress-g>", lambda e: self.toggle_gifted(tree))
 
@@ -588,7 +590,7 @@ class BeesPage(tk.Frame):
         self.level_note.configure(text="  ".join(lines))
 
         tree = self.make_tree(self.level_holder, ("Treat", "Bond each", "Feed from yours", "Bond from these", "You have", "Needed alone"),
-                              (170, 90, 130, 130, 110, 120), anchors=("w", "e", "e", "e", "e", "e"))
+                              (170, 100, 136, 136, 110, 126), anchors=("w", "e", "e", "e", "e", "e"))
         self.level_tree = tree
         used = {treat: (count, bond) for treat, count, bond in plan}
         alone = treats_alone(name, needed)
@@ -601,6 +603,7 @@ class BeesPage(tk.Frame):
             tree.insert("", "end", tags=tags, values=(label, f"{bond_for(name, treat):,}", f"{count:,}" if count else "",
                                                        f"{bond:,}" if bond else "", f"{self.owned.get(treat, 0):,}",
                                                        f"{alone[treat]:,}"))
+        self.treat_sorter.apply(tree)
 
     def refresh(self):
         bees = self.hive["bees"]
