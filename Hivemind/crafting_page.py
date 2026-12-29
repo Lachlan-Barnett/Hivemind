@@ -21,7 +21,7 @@ from bss_crafting import (
 )
 from bss_data import DATA_DIR, DISPLAY_NAMES, FINAL_ITEMS, ITEM_INFO
 from bss_tables import (
-    compute, fmt_amount, game_list_key, read_in_latest_scan, render_craft_now, resource_rows,
+    compute, fmt_amount, game_list_key, inventory_rows, read_in_latest_scan, render_craft_now, resource_rows,
     RESOURCE_COLUMNS, scan_items, totals_for, tracked_items, write_note,
 )
 
@@ -117,6 +117,7 @@ class CraftingPage(tk.Frame):
         self.bought = set(load_json(BOUGHT_PATH, []))
         self.font, self.bold = Font(font=FONT), Font(font=FONT_BOLD)
         self.type_filter = ALL_TYPES
+        self.inventory_sort = (None, False)   # (column, descending); no column is the game's own order
         self.log_queue = queue.Queue()
         self.scan_result = None
         self.scanning = False
@@ -296,7 +297,7 @@ class CraftingPage(tk.Frame):
         card = self.card(parent, padding=(8, 8, 8, 8))
         self.tabs = ttk.Notebook(card, takefocus=False)
         self.tabs.pack(fill="both", expand=True)
-        self.inventory = self.make_tab("Current Inventory")
+        self.inventory = self.make_inventory_tab()
         self.item_costs = self.make_tab("Items")
         self.resources = self.make_resources_tab()
         self.craft_now = self.make_tab("Craft Now")
@@ -367,6 +368,16 @@ class CraftingPage(tk.Frame):
         holder = ttk.Frame(frame, style="Card.TFrame")
         holder.pack(fill="both", expand=True)
         return {"frame": frame, "note": note, "holder": holder, "tree": None}
+
+    def make_inventory_tab(self):
+        tab = self.make_tab("Current Inventory")
+        row = ttk.Frame(tab["frame"], style="Card.TFrame")
+        row.pack(fill="x", pady=(0, 8), before=tab["note"])
+        ttk.Label(row, text="Search", style="Card.TLabel").pack(side="left", padx=(0, 10))
+        self.inventory_search = tk.StringVar()
+        ttk.Entry(row, textvariable=self.inventory_search, style="Search.TEntry", font=FONT).pack(side="left", fill="x", expand=True)
+        self.inventory_search.trace_add("write", lambda *_: self.show_inventory())
+        return tab
 
     def make_resources_tab(self):
         tab = self.make_tab("Resources")
@@ -556,9 +567,22 @@ class CraftingPage(tk.Frame):
         note = "No scan yet."
         if rows:
             note = f"Last scan: {datetime.fromtimestamp(LAST_SCAN_PATH.stat().st_mtime):%d %b %Y, %H:%M}"
-        self.show_table(self.inventory, ["Resource", "Amount"], [[DISPLAY_NAMES.get(n, n), a] for n, a in rows], note,
+        column, descending = self.inventory_sort
+        shown = inventory_rows(rows, self.inventory_search.get(), column, descending)
+        if rows and not shown:
+            note += "  ·  Nothing matches your search."
+        headers = [name + ("  ↕" if i != column else "  ▼" if descending else "  ▲") for i, name in enumerate(("Resource", "Amount"))]
+        self.show_table(self.inventory, headers, shown, note,
                         lambda row: ["warn"] if "read '" in row[1] or "typed" in row[1]
                         else ["muted"] if row[1].startswith(("0 (", "no amount")) else [])
+        if self.inventory["tree"] is not None:
+            for i, header in enumerate(headers):
+                self.inventory["tree"].heading(header, command=lambda i=i: self.sort_inventory(i))
+
+    def sort_inventory(self, column):
+        """Each click on a column goes up, then down, then back to the game's order."""
+        self.inventory_sort = {(column, False): (column, True), (column, True): (None, False)}.get(self.inventory_sort, (column, False))
+        self.show_inventory()
 
     # ---------- adding & removing ----------
 

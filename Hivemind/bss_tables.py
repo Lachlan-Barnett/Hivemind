@@ -1,4 +1,5 @@
 import json
+import re
 from collections import Counter
 
 from bss_data import (
@@ -131,6 +132,22 @@ def resource_rows(have, gross, net, rows, fresh):
 def render_resource_table(table):
     lines = ["| " + " | ".join(RESOURCE_COLUMNS) + " |", "|" + "---|" * len(RESOURCE_COLUMNS)]
     return "\n".join(lines + ["| " + " | ".join(row) + " |" for row in table])
+
+
+def inventory_rows(rows, search="", column=None, descending=False):
+    """The scan's [name, amount] rows that match the search, sorted by column 0 or 1, or in the game's order with None.
+
+    Rows without a number stay last when sorting by amount, whichever way it goes."""
+    search = search.strip().lower()
+    shown = [[DISPLAY_NAMES.get(name, name), amount] for name, amount in rows]
+    shown = [row for row in shown if search in row[0].lower()]
+    if column == 0:
+        return sorted(shown, key=lambda row: row[0].lower(), reverse=descending)
+    if column == 1:
+        numbers = [(int(found.group().replace(",", "")), row) for row in shown if (found := re.match(r"\d[\d,]*", row[1]))]
+        numbers.sort(key=lambda pair: pair[0], reverse=descending)
+        return [row for _, row in numbers] + [row for row in shown if not re.match(r"\d", row[1])]
+    return shown
 
 
 def read_in_latest_scan(last_scan_path):
