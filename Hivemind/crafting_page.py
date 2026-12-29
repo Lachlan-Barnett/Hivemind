@@ -376,9 +376,8 @@ class CraftingPage(tk.Frame):
         self.done_count.pack(side="left", padx=(0, 12))
         self.done_bar = ttk.Progressbar(progress, style="Honey.Horizontal.TProgressbar", maximum=100)
         self.done_bar.pack(side="left", fill="x", expand=True)
-        self.details = ttk.Label(tab["frame"], style="Card.TLabel", justify="left")
-        self.details.pack(side="bottom", fill="x", pady=(8, 0), before=tab["holder"])
-        auto_wrap(self.details)
+        self.details = ttk.Label(tab["frame"], style="Details.TLabel", justify="left")   # packed once a resource is clicked
+        auto_wrap(self.details, margin=30)
         return tab
 
     def destroy(self):
@@ -513,7 +512,7 @@ class CraftingPage(tk.Frame):
         self.show_inventory()
 
     def show_resources(self, have, needed):
-        self.details.configure(text="")
+        self.details.pack_forget()
         if not needed:
             for tab in (self.resources, self.craft_now):
                 self.show_table(tab, [], [], self.nothing_needed("what you need"))
@@ -548,6 +547,9 @@ class CraftingPage(tk.Frame):
         lines = [f"{column}: {value}" for column, value in zip(RESOURCE_COLUMNS[DETAILS_FROM:], row[DETAILS_FROM:])
                  if value not in ("", "—")]
         self.details.configure(text="\n".join([row[0]] + (lines or ["Nothing more is known about this one."])))
+        self.details.pack(side="bottom", fill="x", pady=(8, 0), before=self.resources["holder"])
+        self.update_idletasks()
+        self.resources["tree"].see(picked[0])   # the panel may have just covered it
 
     def show_inventory(self):
         rows = load_json(LAST_SCAN_PATH, [])

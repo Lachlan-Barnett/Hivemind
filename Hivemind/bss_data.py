@@ -27,16 +27,16 @@ GAME_LIST_ORDER = [
     "Honeysuckle", "Whirligig", "Field Dice", "Smooth Dice", "Loaded Dice", "Jelly Beans",
     "Red Extract", "Blue Extract", "Glitter", "Glue", "Oil", "Enzymes", "Tropical Drink",
     "Purple Potion", "Super Smoothie", "Marshmallow Bee", "Magic Bean", "Festive Bean",
-    "Bloom Shaker", "Night Bell", "Box-O-Frogs", "Ant Pass", "Robo Pass", "Treat",
-    "Atomic Treat", "Sunflower Seed", "Strawberry", "Pineapple", "Blueberry", "Bitterberry",
+    "Bloom Shaker", "Night Bell", "Box-O-Frogs", "Translator", "Ant Pass", "Robo Pass", "Treat",
+    "Atomic Treat", "Star Treat", "Sunflower Seed", "Strawberry", "Pineapple", "Blueberry", "Bitterberry",
     "Neonberry", "Moon Charm", "Gingerbread Bear", "Aged Gingerbread Bear", "White Drive",
-    "Red Drive", "Blue Drive", "Glitched Drive", "Comforting Vial", "Invigorating Vial",
+    "Red Drive", "Blue Drive", "Glitched Drive", "Broken Drive", "Comforting Vial", "Invigorating Vial",
     "Motivating Vial", "Refreshing Vial", "Satisfying Vial", "Nectar Shower Vial",
     "Pink Balloon", "Red Balloon", "White Balloon", "Black Balloon", "Soft Wax", "Hard Wax",
     "Caustic Wax", "Swirled Wax", "Turpentine", "Paper Planter", "Ticket Planter",
     "Sticker Planter", "Plastic Planter", "Candy Planter", "Blue Clay Planter", "Tacky Planter",
     "Basic Egg", "Silver Egg", "Gold Egg", "Diamond Egg", "Mythic Egg", "Star Egg", "Gifted Silver Egg",
-    "Gifted Gold Egg", "Gifted Diamond Egg", "Gifted Mythic Egg", "Royal Jelly", "Star Jelly",
+    "Gifted Gold Egg", "Gifted Diamond Egg", "Gifted Mythic Egg", "Choose-A-Mythic Egg", "Royal Jelly", "Star Jelly",
 ]
 
 

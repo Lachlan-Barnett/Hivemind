@@ -4,7 +4,7 @@ import time
 from PIL import Image, ImageChops
 
 from bss_abort import photos_first, wait
-from bss_inventory_match import read_quantity
+from bss_inventory_match import TEMPLATE_DIR, read_quantity
 from bss_learn import match_known
 from bss_roblox_window import capture_strip, grid_rows, hover, scroll_notches
 
@@ -29,6 +29,8 @@ LABEL_MAX_SHADE = 80
 LABEL_SAME_SHARE = 0.05
 LABEL_ZOOM = 3
 COUNT_DRIFT = (5, 0.02)
+ICON_DIR = TEMPLATE_DIR / "icons"
+ICON_MAX_DIFF = 0.5   # the same icon differs by about 0.1 between photos, and different ones by 1.1 or more
 
 
 class GridItem:
@@ -209,15 +211,47 @@ def read_label(label):
     return None
 
 
+def icon_of(cell):
+    """The part of a full-size cell above its amount."""
+    return cell.crop((0, 0, CELL_SIZE, round(CELL_SIZE * ICON_BOTTOM))).convert("RGB")
+
+
+def _icon_pixels(icon):
+    return icon.resize((24, 14), Image.BILINEAR).tobytes()
+
+
+def load_icons():
+    icons = {}
+    for path in ICON_DIR.glob("*.png"):
+        with Image.open(path) as icon:
+            icons[path.stem] = _icon_pixels(icon.convert("RGB"))
+    return icons
+
+
+def match_icon(icon, icons):
+    """The item with this picture, or None if there isn't one or several share it (the two gingerbread bears)."""
+    pixels = _icon_pixels(icon)
+    close = [name for name, saved in icons.items()
+             if sum(abs(a - b) for a, b in zip(pixels, saved)) / len(pixels) <= ICON_MAX_DIFF]
+    return close[0] if len(close) == 1 else None
+
+
 def read_grid(items, digit_templates):
-    """Reads each photo. Returns {name: item}; an item whose label couldn't be read, or came up on two amounts, is left out."""
-    found, twice = {}, set()
+    """Reads each photo. Returns {name: item}. Items are named by their label, or else by their saved picture.
+
+    One that neither can name, or that came up on two amounts, is left out."""
+    found, twice, icons = {}, set(), load_icons()
     for item in items:
         photos_first()
-        if item.label is None:
-            continue
-        item.name = read_label(item.label)
-        cell = item.cell if item.cell.width == CELL_SIZE else item.cell.resize((CELL_SIZE, CELL_SIZE), Image.LANCZOS)
+        item.name = read_label(item.label) if item.label is not None else None
+        if item.cell.width != CELL_SIZE:
+            item.cell = item.cell.resize((CELL_SIZE, CELL_SIZE), Image.LANCZOS)
+    labelled = {item.name for item in items}
+    for item in items:
+        if item.name is None:
+            name = match_icon(icon_of(item.cell), icons)
+            item.name = name if name not in labelled else None
+        cell = item.cell
         item.raw, item.qty = read_quantity(cell, (0, AMOUNT_TOP, CELL_SIZE), digit_templates)
         if item.name in found and found[item.name].qty != item.qty:
             twice.add(item.name)
@@ -225,6 +259,9 @@ def read_grid(items, digit_templates):
             found[item.name] = item
     for name in twice:
         del found[name]
+    for name in found.keys() - icons.keys():
+        ICON_DIR.mkdir(parents=True, exist_ok=True)
+        icon_of(found[name].cell).save(ICON_DIR / f"{name}.png")
     return found
 
 

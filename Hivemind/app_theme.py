@@ -119,6 +119,7 @@ def apply_theme(root):
     style.configure("Title.TLabel", background=BG, foreground=HONEY, font=FONT_TITLE)
     style.configure("Subtitle.TLabel", background=BG, foreground=MUTED, font=FONT)
     style.configure("Card.TLabel", background=CARD, foreground=TEXT)
+    style.configure("Details.TLabel", background=PURPLE_CELL, foreground=PURPLE, padding=(12, 10))
     style.configure("CardTitle.TLabel", background=CARD, foreground=TEXT, font=("Segoe UI Semibold", 12))
     style.configure("Hint.TLabel", background=CARD, foreground=MUTED, font=FONT_SMALL)
     style.configure("Badge.TLabel", background=CARD_ALT, foreground=HONEY, font=FONT_BOLD, padding=(8, 1))

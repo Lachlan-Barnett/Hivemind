@@ -26,6 +26,7 @@ SAME_CARD_MAX_DIFF = 6.0
 NONE_LEFT = "0 (none in your items)"
 NO_AMOUNT = "no amount shown"
 JELLY = " Bee Jelly"
+ALWAYS_ONE = "Sprinkler Builder"
 
 
 def clear_old_screenshots():
@@ -180,7 +181,7 @@ def reread_saved_photos(honey, tracked, inventory_path, last_scan_path):
                 unread[row["name"]] = row["qty_raw"]
             else:
                 found[row["name"]] = row["qty"]
-    count_empty_jellies(found, unread)
+    count_without_amounts(found, unread)
     # These are only the list's photos, so keep what Grid View filled in and what the rounds still disagree on.
     before = dict(json.loads(last_scan_path.read_text(encoding="utf-8"))) if last_scan_path.exists() else {}
     for name in set(found) | set(unread):
@@ -265,7 +266,7 @@ def read_scan(photos, tracked, inventory_path, last_scan_path):
     print("===== Reading The List =====")
     found, unread, positions, cards, hidden = read_photos(shots, tracked, unknown, unread_amounts)
     seen = read_grid_round(grid, found, unread, positions, cards, unread_amounts)
-    count_empty_jellies(found, unread)
+    count_without_amounts(found, unread)
     print("===== End Of Photos =====\n")
     unread_amounts.forget(found)
 
@@ -286,10 +287,10 @@ def read_scan(photos, tracked, inventory_path, last_scan_path):
     return inventory, unknown, unread_amounts, honey
 
 
-def count_empty_jellies(found, unread):
-    """A bee jelly you've run out of stays in the menu with no amount on it, so that means 0."""
-    for name in [n for n, raw in unread.items() if not raw and n.endswith(JELLY) and n not in found]:
-        found[name] = 0
+def count_without_amounts(found, unread):
+    """A bee jelly you've run out of stays in the menu with no amount on it, so that means 0. You only ever have one Sprinkler Builder."""
+    for name in [n for n, raw in unread.items() if not raw and (n.endswith(JELLY) or n == ALWAYS_ONE) and n not in found]:
+        found[name] = 1 if name == ALWAYS_ONE else 0
         del unread[name]
 
 

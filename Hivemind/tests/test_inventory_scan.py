@@ -7,9 +7,10 @@ sys.path.insert(0, str(HERE.parent))
 
 from PIL import Image, ImageDraw, ImageFont
 
-from bss_grid import find_label, grid_cells, read_label, rows_joined, _icons
+from bss_grid import GridItem, find_label, grid_cells, load_icons, match_icon, read_grid, read_label, rows_joined, _icons, ICON_DIR
 from bss_inventory_match import find_cards, load_digit_templates, missing_cards, name_band, process_image, read_quantity
 from bss_learn import read_name
+from bss_scan import count_without_amounts
 from bss_roblox_window import STRIP_WIDTH_FRACTION, detect_layout, find_grid_box, grid_centre
 
 LIST_VIEW = [("Ticket", 3928), ("Sprinkler Builder", None), ("Gumdrops", 800), ("Coconut", 158), ("Stinger", 315),
@@ -40,6 +41,15 @@ draw.text((x + 46, y + 42), "Field Dice", fill="white", font=ImageFont.truetype(
 draw.ellipse((310, y, 400, y + 60), fill="white")   # a player moving past the menu
 assert find_label(grid, grid, cells[1][1], cells[1]) is None
 assert read_label(find_label(grid, hovered, cells[1][1], cells[1])) == "Field Dice"
+
+# With no labels at all, the saved pictures name everything, but never guess between the two identical bears.
+by_picture = list(read_grid([GridItem(grid.crop(cell), None) for row in cells for cell in row], digits))
+assert len(by_picture) == 36 and by_picture[:3] == ["Ticket", "Sprinkler Builder", "Gumdrops"], by_picture
+assert match_icon(Image.open(ICON_DIR / "Gingerbread Bear.png").convert("RGB"), load_icons()) is None
+
+found, unread = {}, {"Sprinkler Builder": "", "Bear Bee Jelly": "", "Glue": ""}
+count_without_amounts(found, unread)
+assert found == {"Sprinkler Builder": 1, "Bear Bee Jelly": 0} and unread == {"Glue": ""}
 
 # The Aged Gingerbread Bear's description reaches the card's edge, which used to hide the whole card.
 long_text = Image.open(HERE / "pictures" / "long_text.png").convert("RGB")
