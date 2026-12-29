@@ -19,6 +19,8 @@ from crafting_page import CraftingPage
 from farming_icon import make_icon as farming_icon
 from farming_page import FarmingPage
 from migrate import migrate
+from quests_icon import make_icon as quests_icon
+from quests_page import QuestsPage
 from scan_log import LOG
 
 APP_TITLE = "Hivemind"
@@ -37,7 +39,8 @@ PAGES = [
     ("crafting", "Crafting", "Items and inventory", CraftingPage, crafting_icon),
     ("bees", "Bees", "Levels, bond, treats", BeesPage, bees_icon),
     ("advisor", "Advisor", "What to improve next", AdvisorPage, advisor_icon),
-    ("farming", "Farming", "Honey, quests, buffs", FarmingPage, farming_icon),
+    ("farming", "Farming", "Honey and buffs", FarmingPage, farming_icon),
+    ("quests", "Quests", "Best order to do them", QuestsPage, quests_icon),
     ("beesmas", "Beesmas", "Shop shopping list", BeesmasPage, beesmas_icon),
 ]
 EVERYTHING = ["crafting", "bees"]

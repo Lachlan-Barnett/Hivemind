@@ -1,5 +1,5 @@
 import re
-from collections import Counter, namedtuple
+from collections import namedtuple
 from difflib import SequenceMatcher, get_close_matches
 
 import quest_panel
@@ -22,6 +22,7 @@ DONE = re.compile(r"\b(complete|completed|done|100\s*%)\b", re.IGNORECASE)
 GOAL = re.compile(r"\b(collect|gather|defeat|kill|use|feed|craft|make|convert|earn|hatch|plant|pop|claim|"
                   r"discover|find|obtain|bring|spend|buy|donate|activate|summon|catch|smash)\b", re.IGNORECASE)
 FIELD_CUTOFF = 0.8
+FIELD_WORDS = ("field", "patch", "forest")
 EDGE_MARGIN = 6
 PROGRESS = re.compile(r"\d[\d,.]*\s*/\s*\d[\d,.]*")
 SAME_LINE_RATIO = 0.9
@@ -43,7 +44,10 @@ MIN_TITLE_LETTERS = 4
 
 
 def field_in(text):
+    """The field the text names. "Sunflower Seeds" and "Spiders" aren't fields, so it has to say field, patch or forest."""
     lowered = text.lower()
+    if not any(get_close_matches(word, FIELD_WORDS, n=1, cutoff=FIELD_CUTOFF) for word in re.findall(r"[a-z]+", lowered)):
+        return None
     for key, name in sorted(FIELD_KEYS.items(), key=lambda item: -len(item[0])):
         if key in lowered:
             return name
@@ -59,7 +63,7 @@ def field_in(text):
 
 def colour_in(text):
     lowered = text.lower()
-    return next((colour for word, colour in COLOUR_WORDS.items() if f"{word} pollen" in lowered), None)
+    return next((colour for word, colour in COLOUR_WORDS.items() if re.search(rf"\b{word} (pollen|flowers?)\b", lowered)), None)
 
 
 def read_goals(image, everything=False, whole_lines=False):
@@ -185,11 +189,6 @@ def entries_from(marked):
     return entries
 
 
-def open_goals(entries):
-    return [Goal(e.text, e.field, e.colour) for e in entries
-            if e.kind == "goal" and not e.done and (e.field or e.colour)]
-
-
 def key(entry):
     """What a line is matched on between photos: its words and small plain numbers (the 3 in "Collect 3 Oils").
     Big numbers and progress are left out; they're the parts the reader gets wrong most, and progress can tick up."""
@@ -246,21 +245,3 @@ def merge(log, more):
             return log[:start] + cleaner + more[overlap:]
     recent = log[-MERGE_LOOKBACK:]
     return log + [e for e in more if not any(same(e, old) for old in recent)]
-
-
-def helped(goals, field):
-    return sum(1 for g in goals if g.field == field or (g.field is None and g.colour == FIELDS[field]))
-
-
-def best_fields(goals):
-    scores = Counter()
-    for goal in goals:
-        if goal.field:
-            scores[goal.field] += 2
-            if goal.colour is None:
-                continue
-        if goal.colour:
-            for name, colour in FIELDS.items():
-                if colour == goal.colour:
-                    scores[name] += 1
-    return scores.most_common()

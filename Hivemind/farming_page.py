@@ -4,13 +4,12 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
-from PIL import Image, ImageGrab, ImageTk
+from PIL import Image, ImageTk
 
 import app_theme as theme
 import buff_hover
 import buffs
 import honey_tracker as tracker
-import quests
 from farming_icon import make_icon
 from app_layout import ScrollArea, auto_wrap, clear_grid, flow, watch_size, width_mode, wrap_row
 from app_theme import FONT
@@ -49,8 +48,6 @@ class FarmingPage(tk.Frame):
         self.buff_list = []
         self.buff_read_at = None
         self.buff_result = None
-        self.quest_result = None
-        self.quest_log = None
         self.buff_reading = False
         self.photos_ready = False
         self.banner = ScanBanner(self)
@@ -199,7 +196,6 @@ class FarmingPage(tk.Frame):
         self.tabs.pack(fill="both", expand=True)
         card = ttk.Frame(self.tabs, style="Card.TFrame", padding=10)
         self.tabs.add(card, text="Honey")
-        self.tabs.add(self.build_quests(self.tabs), text="Quests")
         self.tabs.add(self.build_buffs(self.tabs), text="Buffs")
         saved_tab = self.settings.load().get("tab")
         names = [self.tabs.tab(t, "text") for t in self.tabs.tabs()]
@@ -229,52 +225,6 @@ class FarmingPage(tk.Frame):
         self.history.grid(row=0, column=0, sticky="nsew")
         scroll.grid(row=0, column=1, sticky="ns")
         return outer
-
-    def build_quests(self, parent):
-        frame = ttk.Frame(parent, style="Card.TFrame", padding=10)
-        frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(3, weight=1)
-        intro = ttk.Label(frame, style="Hint.TLabel", justify="left",
-                          text="Read from game opens your quest log and scrolls through it like the inventory scan "
-                               "(hands off the mouse; Esc stops it). Every quest is listed in the game's order with its "
-                               "goals under it, and the fields on the right finish the most open goals at once. You can "
-                               "also take a screenshot with Win+Shift+S and press Paste screenshot.")
-        intro.grid(row=0, column=0, sticky="ew")
-        auto_wrap(intro)
-        buttons = ttk.Frame(frame, style="Card.TFrame")
-        buttons.grid(row=1, column=0, sticky="ew", pady=10)
-        read = ttk.Button(buttons, text="Read from game", style="Accent.TButton", command=self.start_quest_scan)
-        paste = ttk.Button(buttons, text="Paste screenshot", style="Small.TButton",
-                           command=lambda: self.paste(self.read_quests))
-        wrap_row(buttons, [read, paste], "Card.TFrame")
-        self.quest_pick = ttk.Label(frame, text="", style="CardTitle.TLabel", justify="left")
-        self.quest_pick.grid(row=2, column=0, sticky="ew", pady=(0, 8))
-        auto_wrap(self.quest_pick)
-        holder = ttk.Frame(frame, style="Card.TFrame")
-        holder.grid(row=3, column=0, sticky="nsew")
-        holder.rowconfigure(0, weight=1)
-        holder.columnconfigure(0, weight=3, uniform="quests")
-        holder.columnconfigure(2, weight=1, uniform="quests")
-        self.quest_tree = ttk.Treeview(holder, show="tree headings", selectmode="none", height=5, columns=())
-        self.quest_tree.heading("#0", text="Quests, in the order the game lists them", anchor="w")
-        self.quest_tree.column("#0", width=320, minwidth=160, stretch=True)
-        self.quest_tree.tag_configure("title", font=theme.FONT_BOLD, foreground=theme.HONEY)
-        self.quest_tree.tag_configure("done", foreground=theme.MUTED)
-        self.quest_tree.tag_configure("field", foreground=theme.GREEN)
-        scroll = ttk.Scrollbar(holder, orient="vertical", command=self.quest_tree.yview)
-        self.quest_tree.configure(yscrollcommand=scroll.set)
-        self.quest_tree.grid(row=0, column=0, sticky="nsew")
-        scroll.grid(row=0, column=1, sticky="ns")
-        self.field_tree = ttk.Treeview(holder, columns=("Field", "Goals"), show="headings", selectmode="none", height=5)
-        self.field_tree.heading("Field", text="Best fields", anchor="w")
-        self.field_tree.heading("Goals", text="Goals", anchor="e")
-        self.field_tree.column("Field", width=150, minwidth=100, stretch=True)
-        self.field_tree.column("Goals", width=56, minwidth=48, stretch=False, anchor="e")
-        self.field_tree.tag_configure("best", font=theme.FONT_BOLD, foreground=theme.GREEN)
-        self.field_tree.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
-        if self.quest_log is not None:
-            self.after_idle(lambda: self.show_log(self.quest_log))
-        return frame
 
     def build_buffs(self, parent):
         frame = ttk.Frame(parent, style="Card.TFrame", padding=10)
@@ -426,108 +376,6 @@ class FarmingPage(tk.Frame):
             self.show_buffs()
             self.set_status(f"Read {len(payload)} buffs.")
 
-    # ---------- screenshots ----------
-
-    def paste(self, then):
-        image = ImageGrab.grabclipboard()
-        if isinstance(image, list):
-            image = next((Image.open(path) for path in image
-                          if str(path).lower().endswith((".png", ".jpg", ".jpeg", ".bmp"))), None)
-        if not isinstance(image, Image.Image):
-            messagebox.showinfo(APP_TITLE, "There's no screenshot on the clipboard. Take one with Win+Shift+S first.")
-            return
-        then(image.convert("RGB"))
-
-    # ---------- quests ----------
-
-    def start_quest_scan(self):
-        if tracker.roblox_window() is None:
-            messagebox.showinfo(APP_TITLE, "Couldn't find the Roblox window. Open Bee Swarm Simulator first.")
-            return
-        if not self.shell.begin_scan(self):
-            return
-        self.set_status("Reading your quests — hands off the mouse and keyboard. Press Esc to stop.")
-        self.banner.show()
-        threading.Thread(target=self.quest_worker, daemon=True).start()
-
-    def quest_worker(self):
-        from bss_abort import ScanStopped
-        from quest_scan import scan_quests
-
-        try:
-            self.quest_result = ("ok", scan_quests(self.mark_photos_ready))
-        except ScanStopped:
-            self.quest_result = ("stopped", None)
-        except SystemExit as stop:
-            self.quest_result = ("error", str(stop.code))
-        except Exception as problem:
-            self.quest_result = ("error", f"{type(problem).__name__}: {problem}")
-
-    def mark_photos_ready(self):
-        self.photos_ready = True
-
-    def photos_taken(self):
-        self.banner.hide()
-        self.set_status("Photos taken — the game is yours again. Reading them in the background…")
-        self.shell.photos_taken(self)
-
-    def finish_quest_scan(self, result):
-        kind, payload = result
-        self.banner.hide()
-        self.shell.end_scan(self, kind == "ok")
-        if kind == "stopped":
-            self.shell.bring_to_front()
-            self.set_status("Stopped reading quests (Esc).")
-        elif kind == "error":
-            self.shell.bring_to_front()
-            self.set_status("Couldn't read the quests.")
-            messagebox.showwarning(APP_TITLE, payload)
-        else:
-            self.show_log(payload)
-
-    def read_quests(self, image):
-        import quest_scan
-
-        self.set_status("Reading your quests...")
-        self.update_idletasks()
-        try:
-            log = quest_scan.read_photos([image], "pasted", from_game=False)
-        except Exception as problem:
-            messagebox.showwarning(APP_TITLE, f"Couldn't read the quests: {problem}")
-            return
-        self.show_log(log)
-
-    def show_log(self, log):
-        self.quest_log = log
-        tree = self.quest_tree
-        tree.delete(*tree.get_children())
-        parent = ""
-        for entry in log:
-            if entry.kind == "title":
-                parent = tree.insert("", "end", text=entry.text, open=True, tags=("title",))
-                continue
-            where = entry.field or (f"any {entry.colour.lower()} field" if entry.colour else "")
-            hint = f"   ({where})" if where and not entry.field and not entry.done else ""
-            text = ("✓  " if entry.done else "•  ") + entry.text + hint
-            tags = ("done",) if entry.done else ("field",) if where else ()
-            tree.insert(parent, "end", text=text, tags=tags)
-        goals = quests.open_goals(log)
-        ranked = quests.best_fields(goals)
-        self.field_tree.delete(*self.field_tree.get_children())
-        top = ranked[0][1] if ranked else None
-        for name, score in ranked:
-            self.field_tree.insert("", "end", values=(name, quests.helped(goals, name)),
-                                   tags=("best",) if score == top else ())
-        if not ranked:
-            self.quest_pick.configure(text="No unfinished field or pollen goals found." if log else
-                                      "Nothing read. Make sure the quest log is open and not covered.")
-        else:
-            ties = [name for name, s in ranked if s == top]
-            self.quest_pick.configure(text="Best field right now: " + " or ".join(ties))
-        titles = sum(e.kind == "title" for e in log)
-        self.set_status(f"Read {titles} quest{'s' if titles != 1 else ''} with {len(goals)} open field "
-                        f"goal{'s' if len(goals) != 1 else ''}.")
-
     def rebuild(self):
         for child in self.winfo_children():
             child.destroy()
@@ -584,13 +432,12 @@ class FarmingPage(tk.Frame):
             self.last_result = None
         if self.photos_ready:
             self.photos_ready = False
-            self.photos_taken()
+            self.banner.hide()
+            self.set_status("Photos taken — the game is yours again. Reading them in the background…")
+            self.shell.photos_taken(self)
         if self.buff_result is not None:
             result, self.buff_result = self.buff_result, None
             self.finish_buff_read(result)
-        if self.quest_result is not None:
-            result, self.quest_result = self.quest_result, None
-            self.finish_quest_scan(result)
         self.update_buff_timers()
         if self.session is not None and self.session.finished(now):
             self.stop()

@@ -2,17 +2,18 @@
 
 Updated for Beesmas 2026 (25 December 2026): **Add 2026 catalog** on the Beesmas page fills in Bee Bear's Catalog. Its prices are from launch day and come from [bssmeta.org](https://bssmeta.org/guides/beesmas), so check them in the game. The inventory scan goes over your items twice: once through the list, then in Grid View, hovering the mouse over each item to read its name. Grid View is put back how you had it afterwards.
 
-An all-in-one Windows app for the Roblox game Bee Swarm Simulator. A sidebar switches between five pages:
+An all-in-one Windows app for the Roblox game Bee Swarm Simulator. A sidebar switches between six pages:
 
 | Page | What it does |
 |---|---|
 | Crafting | Crafting planner and inventory scanner |
 | Bees | Reads your hive's levels and bond, and plans treats |
 | Advisor | Advice on improving your hive from your scans and honey runs |
-| Farming | Honey per hour, quests and buffs |
+| Farming | Honey per hour and buffs |
+| Quests | Reads your quest log and plans the quickest order to do all, main or Beesmas quests in |
 | Beesmas | Reads the Beesmas shop and adds up what the items you pick cost |
 
-Ctrl+1 to Ctrl+5 switch pages. All pages share one `data` folder, so each sees the others' results straight away.
+Ctrl+1 to Ctrl+6 switch pages. All pages share one `data` folder, so each sees the others' results straight away.
 
 Scanning photographs the Roblox window and reads it with the built-in Windows text reader (Windows.Media.Ocr).
 
